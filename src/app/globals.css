@@ -1,26 +1,245 @@
 @import "tailwindcss";
 
-:root {
-  --background: #ffffff;
-  --foreground: #171717;
-}
-
 @theme inline {
-  --color-background: var(--background);
-  --color-foreground: var(--foreground);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
 }
 
-@media (prefers-color-scheme: dark) {
+/*
+ * Colours. Defined as variables (not inlined) so the screen theme below can
+ * re-point them, while print keeps these light values.
+ */
+@theme {
+  --color-brand: #1f3a5f; /* headings, links and tints */
+  --color-brand-solid: #2f6db3; /* filled chips and chat bubbles */
+  --color-accent: #b8862b;
+  --color-surface: #ffffff; /* panels that are not cards */
+}
+
+/*
+ * On screen the whole hub uses the home screen's look: the navy-and-gold
+ * wallpaper with frosted-glass panels and light text. Rather than restyling
+ * every screen, the neutral and status colours are re-pointed here, so
+ * "dark text on a pale panel" everywhere becomes "light text on glass".
+ * Each pair keeps its contrast: pale backgrounds become tinted glass, and
+ * the dark text shades that sat on them become light ones.
+ */
+@media screen {
   :root {
-    --background: #0a0a0a;
-    --foreground: #ededed;
+    color-scheme: dark;
+    --wallpaper:
+      radial-gradient(120% 80% at 20% 0%, #35639a 0%, transparent 60%),
+      radial-gradient(100% 70% at 90% 100%, #b8862b 0%, transparent 55%), #14263f;
+
+    --color-brand: #e4edf9;
+    --color-surface: rgb(17 32 56 / 0.5);
+
+    --color-slate-50: rgb(255 255 255 / 0.06);
+    --color-slate-100: rgb(255 255 255 / 0.1);
+    --color-slate-200: rgb(255 255 255 / 0.16);
+    --color-slate-300: rgb(255 255 255 / 0.28);
+    --color-slate-400: #93a5c2;
+    --color-slate-500: #aebbd2;
+    --color-slate-600: #c6d1e3;
+    --color-slate-700: #dbe3ef;
+    --color-slate-800: #e9eef6;
+    --color-slate-900: #f6f8fc;
+
+    --color-red-50: rgb(239 68 68 / 0.16);
+    --color-red-100: rgb(239 68 68 / 0.24);
+    --color-red-200: rgb(248 113 113 / 0.45);
+    --color-red-700: #fda4a4;
+    --color-red-800: #fecaca;
+
+    --color-emerald-50: rgb(16 185 129 / 0.16);
+    --color-emerald-100: rgb(16 185 129 / 0.26);
+    --color-emerald-700: #6ee7b7;
+    --color-emerald-800: #a7f3d0;
+
+    --color-amber-50: rgb(245 158 11 / 0.14);
+    --color-amber-100: rgb(245 158 11 / 0.26);
+    --color-amber-200: rgb(245 158 11 / 0.4);
+    --color-amber-300: rgb(245 158 11 / 0.6);
+    --color-amber-900: #fde9a8;
+
+    --color-blue-100: rgb(59 130 246 / 0.28);
+    --color-blue-800: #c7ddfd;
+  }
+
+  html {
+    background: #14263f;
+  }
+
+  /* The wallpaper stays put while pages scroll over it. */
+  body::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    background: var(--wallpaper);
+  }
+
+  body {
+    color: #f6f8fc;
   }
 }
 
-body {
-  background: var(--background);
-  color: var(--foreground);
-  font-family: Arial, Helvetica, sans-serif;
+/*
+ * The home screen: an iOS-style wallpaper, widgets, app icons and dock that
+ * fill the whole window below the header.
+ * - On a phone it is one column, exactly as a phone's home screen.
+ * - On a wide window the widgets sit beside the apps and the dock is centred.
+ * Everything is sized in multiples of --u, so it scales with the window.
+ */
+.home {
+  /* A phone's width sets the scale; larger windows stop growing at 6px. */
+  --u: min(1vw, 0.56dvh, 7px);
+  position: fixed;
+  inset: 3.5rem 0 0 0; /* below the header */
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  color: white;
+}
+
+.home-body {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  width: 100%;
+  min-height: 0;
+  margin: 0 auto;
+}
+
+.home-side {
+  flex-shrink: 0;
+}
+
+@media (min-aspect-ratio: 115 / 100) {
+  .home {
+    /* On a wide window the scale follows whichever of height and width is tighter. */
+    --u: clamp(3.2px, min(0.74dvh, 0.5vw), 8px);
+  }
+  .home-body {
+    flex-direction: row;
+    padding-inline: calc(2 * var(--u));
+  }
+  .home-side {
+    width: calc(64 * var(--u));
+  }
+  .home-dock {
+    align-self: center;
+    gap: calc(5 * var(--u));
+  }
+}
+
+/* A panel that fills the window below the header (chat screens), scrolling inside itself. */
+.app-fill {
+  height: calc(100dvh - 3.5rem - 2rem);
+  min-height: 20rem;
+}
+
+/* Building blocks. Glass on screen; plain and light when printed. */
+@layer components {
+  .card {
+    border: 1px solid rgb(255 255 255 / 0.16);
+    border-radius: 1.25rem;
+    /* A navy tint under the frost keeps text readable where the wallpaper turns gold. */
+    background: linear-gradient(rgb(255 255 255 / 0.07), rgb(255 255 255 / 0.07)), rgb(17 32 56 / 0.5);
+    padding: 1.25rem;
+    box-shadow: 0 10px 30px -12px rgb(0 0 0 / 0.45);
+    backdrop-filter: blur(20px) saturate(140%);
+  }
+  .btn,
+  .btn-secondary,
+  .btn-danger {
+    display: inline-flex;
+    cursor: pointer;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    border-radius: 0.75rem;
+    border: 1px solid transparent;
+    padding: 0.375rem 0.875rem;
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+    font-weight: 500;
+    transition:
+      background-color 0.15s,
+      opacity 0.15s;
+  }
+  .btn {
+    padding: 0.5rem 1rem;
+    background: #ffffff;
+    color: #14263f;
+  }
+  .btn:hover {
+    background: rgb(255 255 255 / 0.86);
+  }
+  .btn-secondary {
+    border-color: rgb(255 255 255 / 0.24);
+    background: rgb(255 255 255 / 0.1);
+    color: #ffffff;
+  }
+  .btn-secondary:hover {
+    background: rgb(255 255 255 / 0.2);
+  }
+  .btn-danger {
+    border-color: rgb(248 113 113 / 0.5);
+    background: rgb(239 68 68 / 0.12);
+    color: #fecaca;
+  }
+  .btn-danger:hover {
+    background: rgb(239 68 68 / 0.24);
+  }
+  :is(.btn, .btn-secondary, .btn-danger):disabled {
+    cursor: not-allowed;
+    opacity: 0.45;
+  }
+  :is(.btn, .btn-secondary, .btn-danger):focus-visible,
+  .input:focus-visible {
+    outline: 2px solid #ffffff;
+    outline-offset: 2px;
+  }
+  .input {
+    width: 100%;
+    border: 1px solid rgb(255 255 255 / 0.22);
+    border-radius: 0.75rem;
+    background: rgb(255 255 255 / 0.08);
+    padding: 0.5rem 0.75rem;
+    font-size: 0.875rem;
+    line-height: 1.25rem;
+    color: #ffffff;
+  }
+  .input::placeholder {
+    color: rgb(255 255 255 / 0.42);
+  }
+  .input:focus {
+    border-color: rgb(255 255 255 / 0.6);
+    background: rgb(255 255 255 / 0.12);
+  }
+  /* Menus open as the system's own list, which needs solid colours. */
+  select.input option {
+    background: #1b2f4d;
+    color: #ffffff;
+  }
+  .label {
+    @apply mb-1 block text-sm font-medium text-slate-700;
+  }
+  .hint {
+    @apply mt-1 text-xs text-slate-500;
+  }
+}
+
+@media print {
+  body {
+    background: #ffffff;
+    color: #1a2233;
+  }
+  .card {
+    border-color: #e2e8f0;
+    background: #ffffff;
+    box-shadow: none;
+    backdrop-filter: none;
+  }
 }
