@@ -1,0 +1,40 @@
+# Checks that run on every pull request, and again before every production deploy.
+name: Checks
+
+on:
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  app:
+    name: Lint and build the app
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm lint
+      # The build also type-checks every file.
+      - run: pnpm build
+
+  database:
+    name: Apply every migration to an empty database
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+        with:
+          version: latest
+      # Starting the local stack applies supabase/migrations in order; a
+      # migration that cannot run from scratch fails the job here, before it
+      # can reach production.
+      - run: supabase start -x studio,imgproxy,edge-runtime,logflare,vector,realtime,postgres-meta,supavisor
+      - run: supabase stop --no-backup
+        if: always()

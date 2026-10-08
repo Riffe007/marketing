@@ -47,6 +47,10 @@ Nothing reaches the public without an approver's sign-off, and this is enforced 
 
 Approvers are admins for now (`can_approve()` in the database, `content.approve` in `src/lib/policy.ts`); the manager role will join both.
 
+## Deployment
+
+Every change merged to `main` is checked, then the production database is updated, then the app is deployed. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for the one-time setup.
+
 ## Results and reports
 
 - Each posted piece has a Results form (delivered, opens, impressions, engagements, clicks, sign-ups, unsubscribes, cost). The author or an approver fills it in.

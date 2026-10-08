@@ -1,0 +1,64 @@
+# Deployment
+
+Every change merged to `main` goes to production automatically, in this order:
+
+1. **Checks.** Lint, build, and every database migration applied to an empty database.
+2. **Database.** New migrations are applied to the production Supabase project.
+3. **App.** The site is built and deployed to Vercel.
+
+If a step fails, the later steps do not run, so the app is never deployed against a database that is missing something it needs. Pull requests run step 1 only.
+
+Until setup is finished, only the checks run.
+
+## One-time setup
+
+### 1. Supabase
+
+1. Create a project at supabase.com and note its **database password** and **project reference** (the code in its URL).
+2. Create an access token at supabase.com/dashboard/account/tokens.
+3. In the project, under Authentication → URL Configuration, set the Site URL to the production address and add `<address>/auth/confirm` to the redirect URLs.
+
+### 2. Vercel
+
+1. In this folder run `vercel link` and create a new project. Do not connect the Git repository in Vercel; deploys come from GitHub Actions (`vercel.json` also turns Vercel's own Git deploys off, so the two cannot both deploy).
+2. Open `.vercel/project.json` and note `orgId` and `projectId`.
+3. Create a token at vercel.com/account/tokens.
+4. In the Vercel project, add these environment variables for Production:
+
+   | Name | Value |
+   |---|---|
+   | `NEXT_PUBLIC_SUPABASE_URL` | Supabase project URL |
+   | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Supabase publishable (anon) key |
+   | `SUPABASE_SERVICE_ROLE_KEY` | Supabase secret (service role) key |
+   | `CRON_SECRET` | A long random string; protects the scheduler |
+
+AI keys and integration credentials are not set here. An admin enters them in the hub.
+
+### 3. GitHub
+
+In the repository, under Settings → Secrets and variables → Actions:
+
+| Kind | Name | Value |
+|---|---|---|
+| Secret | `SUPABASE_ACCESS_TOKEN` | From step 1.2 |
+| Secret | `SUPABASE_DB_PASSWORD` | From step 1.1 |
+| Secret | `SUPABASE_PROJECT_REF` | From step 1.1 |
+| Secret | `VERCEL_TOKEN` | From step 2.3 |
+| Secret | `VERCEL_ORG_ID` | From step 2.2 |
+| Secret | `VERCEL_PROJECT_ID` | From step 2.2 |
+| Variable | `DEPLOY_ENABLED` | `true` |
+
+Setting `DEPLOY_ENABLED` to `true` is what switches production deploys on. Do it last.
+
+### 4. Recommended
+
+- **Protect `main`.** Under Settings → Branches, require a pull request and the "Checks" jobs to pass before merging.
+- **Add an approval step.** Under Settings → Environments → production, add required reviewers. Both the database and app steps then wait for a person to approve.
+
+## Things to know
+
+- **Migrations only go forward.** A change that removes or renames something cannot be undone by reverting the code. Write a new migration to reverse it, and take a backup first for anything destructive.
+- **Rolling back the app.** Promote the previous deployment in the Vercel dashboard. This does not roll back the database.
+- **The scheduler runs once a day**, at 13:00 UTC, which is the most Vercel's free plan allows. On a paid plan, change the `schedule` in `vercel.json` (for example `*/10 * * * *` for every ten minutes).
+- **No preview deployments.** Pull requests are checked but not deployed. A preview step can be added later.
+- **Browser tests are not part of the checks yet.**
