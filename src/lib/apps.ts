@@ -1,7 +1,7 @@
 /** Icon gradients available to agents (and used by the built-in apps). */
 export const ICON_COLORS: Record<string, [string, string]> = {
-  navy: ["#3b6ea5", "#1f3a5f"],
-  gold: ["#e0b354", "#a8771c"],
+  navy: ["#1c8fd0", "#04235c"],
+  gold: ["#fbb945", "#d98708"],
   green: ["#4cc38a", "#1f8f5a"],
   red: ["#f0705f", "#c0392b"],
   purple: ["#9b7bea", "#5b3fc4"],

@@ -47,6 +47,14 @@ export default async function CampaignPage({ params, searchParams }: PageProps<"
         <aside className="card h-fit space-y-4">
           <div>
             <h1 className="text-xl font-semibold text-brand">{campaign.name}</h1>
+            {campaign.automation_id && (
+              <p className="mt-1 text-xs text-slate-500">
+                Created by an{" "}
+                <Link href="/automations" className="underline">
+                  automation
+                </Link>
+              </p>
+            )}
             <p className="mt-1 text-xs text-slate-500">
               <span className="capitalize">{campaign.status}</span>
               {campaign.start_date && ` · ${day.format(new Date(campaign.start_date))}`}

@@ -54,7 +54,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
               <span className="hidden md:inline">Approvals</span>
               <span className="sr-only md:hidden">Approvals</span>
               {approvals > 0 && (
-                <span className="rounded-full bg-accent px-1.5 text-xs font-semibold text-[#14263f]" aria-label={`${approvals} waiting`}>
+                <span className="rounded-full bg-accent px-1.5 text-xs font-semibold text-[#04235c]" aria-label={`${approvals} waiting`}>
                   {approvals}
                 </span>
               )}
@@ -62,7 +62,7 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
             <Link href="/profile" className="hidden max-w-56 truncate text-white/80 hover:text-white lg:inline">
               {profile.full_name || profile.email}
               {profile.role !== "advisor" && (
-                <span className="ml-2 rounded bg-accent px-1.5 py-0.5 text-xs font-semibold capitalize text-[#14263f]">
+                <span className="ml-2 rounded bg-accent px-1.5 py-0.5 text-xs font-semibold capitalize text-[#04235c]">
                   {profile.role}
                 </span>
               )}

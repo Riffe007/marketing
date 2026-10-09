@@ -7,6 +7,7 @@ A home screen of apps for SAVI advisors:
 - **Calendar**: what is going out when, with military and veteran observances marked.
 - **Websites**: describe a page and the AI builds it; change it by asking or by clicking on it; add your own pictures and videos; publish once approved.
 - **Reports**: results per piece, rolled up by channel and campaign, compared with benchmarks, with an AI summary of what worked.
+- **Automations**: campaigns that create themselves on a schedule, ahead of an observance, or when another tool says so.
 - **Create**: describe a topic once and get drafts for LinkedIn, Facebook, Instagram, X, email and newsletter, grounded in SAVI's own documents.
 - **Chat**: open-ended conversation with an assistant that knows SAVI's voice and documents.
 - **Images**: create an image from a description, or restyle an uploaded one.
@@ -50,6 +51,20 @@ Approvers are admins for now (`can_approve()` in the database, `content.approve`
 ## Deployment
 
 Every change merged to `main` is checked, then the production database is updated, then the app is deployed. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for the one-time setup.
+
+## Automated campaigns
+
+An automation is a no-code rule set up by an admin on the Automations screen:
+
+1. **When:** every week, every month, a set number of days before chosen observances, or when a connected tool calls its address (for example a new event in Salesforce).
+2. **What:** a campaign template. The name, goal and key message can include `{month}`, `{year}`, `{observance}`, or any value the connected tool sends.
+3. **Then:** send every piece to the approvals inbox, or leave them as drafts.
+
+When it fires, the hub creates the campaign in the owner's name, has the AI plan and write each piece with suggested dates, and submits them. An approver still has to approve each piece; approved pieces are then sent at their scheduled time by the scheduler.
+
+Automations never approve or publish. Each occasion (a given day, observance or incoming event) is acted on once, however often the timer runs. Runs and failures are listed on the Automations screen and in Activity.
+
+The timer is `/api/cron/publish`, which runs due automations and then sends due content.
 
 ## Results and reports
 
@@ -110,6 +125,9 @@ Knowledge base search always uses OpenAI embeddings, so the OpenAI provider need
 Data access itself is enforced by row-level security in `supabase/migrations`; keep the two in step.
 
 ## Not built yet
+
+- Automations cannot be edited after creation (pause, delete and recreate), and only admins can set them up.
+- Approvers are not notified when an automation puts pieces in their inbox; the header count is the only signal.
 
 - The scheduler has no cron entry yet; add one at deploy time (Vercel's free plan allows daily runs only). Until then an approver uses "Send what is due now" on the calendar.
 - Posting goes through one webhook automation that routes by channel; there are no direct social or email-platform connections yet.

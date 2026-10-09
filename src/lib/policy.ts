@@ -34,6 +34,7 @@ export type Capability =
   | "content.approve"
   | "benchmarks.edit"
   | "activity.view"
+  | "automations.manage"
   | "agent.edit";
 
 /** `resource` is the thing being acted on, when the answer depends on its owner. */
@@ -44,6 +45,8 @@ export function can(actor: Actor, capability: Capability, resource?: { ownerId?:
     case "knowledge.manage":
     case "content.viewAll":
     case "activity.view":
+    // Automations run unattended and spend on AI, so setting them up is limited to admins for now.
+    case "automations.manage":
       return hasRole(actor, "admin");
     case "content.approve":
       // Mirrors can_approve() in the database, which is what actually enforces it.

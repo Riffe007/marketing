@@ -115,7 +115,7 @@ export default async function CalendarPage({ searchParams }: PageProps<"/calenda
               >
                 <p
                   className={`mb-1 inline-flex size-6 items-center justify-center rounded-full text-xs font-semibold ${
-                    k === today ? "bg-white text-[#14263f]" : "text-slate-600"
+                    k === today ? "bg-white text-[#04235c]" : "text-slate-600"
                   }`}
                 >
                   {d}

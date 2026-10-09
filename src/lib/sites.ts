@@ -40,7 +40,7 @@ Rules for the page:
 - Do not use JavaScript, except a few inline lines if a mobile menu truly needs it.
 - Responsive from a 360px phone to a wide desktop, using modern CSS (flexbox, grid, clamp).
 - Accessible: semantic landmarks, one h1, alt text on every image, visible focus styles, text contrast of at least 4.5:1.
-- SAVI's colors are navy #1f3a5f and gold #b8862b on white or very light backgrounds. Use a system font stack. Generous spacing, a clear hero, and one primary call to action repeated at the end.
+- SAVI's colors are navy #04235c, blue #0093d0 and gold #faa61a, on white or very light backgrounds. Use a system font stack. Generous spacing, a clear hero, and one primary call to action repeated at the end.
 - Use only the pictures and videos listed under "Media you may use", with their exact URLs. Never invent a media URL. If none are listed, use CSS gradients and shapes instead of images. Videos use <video controls playsinline preload="metadata">.
 - Do not build forms that collect personal details; the page has no way to receive them. Link the call to action to the address given in the brief, or to "#" with the link text in [square brackets] if none is given.
 - Include a footer with "SAVI" and the current year. Do not claim or imply endorsement by the VA or any government agency.
@@ -54,9 +54,9 @@ Reply with the HTML document only: no commentary and no code fences.`;
  */
 export const SITE_EDITOR_SNIPPET = `<style data-hub-editor>
   h1,h2,h3,h4,h5,h6,p,li,a,button,span,blockquote,figcaption,img,video{cursor:pointer}
-  :is(h1,h2,h3,h4,h5,h6,p,li,a,button,blockquote,figcaption,img,video):hover{outline:2px dashed #b8862b;outline-offset:2px}
-  [contenteditable]{outline:2px solid #1f3a5f!important;outline-offset:2px;cursor:text}
-  [data-hub-selected]{outline:3px solid #1f3a5f!important;outline-offset:2px}
+  :is(h1,h2,h3,h4,h5,h6,p,li,a,button,blockquote,figcaption,img,video):hover{outline:2px dashed #faa61a;outline-offset:2px}
+  [contenteditable]{outline:2px solid #04235c!important;outline-offset:2px;cursor:text}
+  [data-hub-selected]{outline:3px solid #04235c!important;outline-offset:2px}
 </style>
 <script data-hub-editor>
 (function () {

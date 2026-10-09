@@ -139,7 +139,7 @@ export default async function ActivityPage({ searchParams }: PageProps<"/activit
               key={label}
               href={prefix ? `/activity?area=${encodeURIComponent(prefix)}` : "/activity"}
               className={`rounded-full px-3 py-1 text-xs font-medium ${
-                area === prefix ? "bg-white text-[#14263f]" : "border border-slate-200 bg-surface text-slate-600 hover:bg-slate-100"
+                area === prefix ? "bg-white text-[#04235c]" : "border border-slate-200 bg-surface text-slate-600 hover:bg-slate-100"
               }`}
             >
               {label}

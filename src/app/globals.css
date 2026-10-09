@@ -1,7 +1,7 @@
 @import "tailwindcss";
 
 @theme inline {
-  --font-sans: var(--font-geist-sans);
+  --font-sans: var(--font-poppins);
   --font-mono: var(--font-geist-mono);
 }
 
@@ -10,9 +10,9 @@
  * re-point them, while print keeps these light values.
  */
 @theme {
-  --color-brand: #1f3a5f; /* headings, links and tints */
-  --color-brand-solid: #2f6db3; /* filled chips and chat bubbles */
-  --color-accent: #b8862b;
+  --color-brand: #04235c; /* SAVI navy: headings, links and tints */
+  --color-brand-solid: #0078b4; /* SAVI blue, deepened so white text on it stays readable */
+  --color-accent: #faa61a; /* SAVI gold */
   --color-surface: #ffffff; /* panels that are not cards */
 }
 
@@ -28,11 +28,11 @@
   :root {
     color-scheme: dark;
     --wallpaper:
-      radial-gradient(120% 80% at 20% 0%, #35639a 0%, transparent 60%),
-      radial-gradient(100% 70% at 90% 100%, #b8862b 0%, transparent 55%), #14263f;
+      radial-gradient(120% 80% at 20% 0%, #0b6fae 0%, transparent 60%),
+      radial-gradient(100% 70% at 90% 100%, #c9820f 0%, transparent 55%), #04235c;
 
     --color-brand: #e4edf9;
-    --color-surface: rgb(17 32 56 / 0.5);
+    --color-surface: rgb(3 24 64 / 0.55);
 
     --color-slate-50: rgb(255 255 255 / 0.06);
     --color-slate-100: rgb(255 255 255 / 0.1);
@@ -67,7 +67,7 @@
   }
 
   html {
-    background: #14263f;
+    background: #04235c;
   }
 
   /* The wallpaper stays put while pages scroll over it. */
@@ -145,7 +145,7 @@
     border: 1px solid rgb(255 255 255 / 0.16);
     border-radius: 1.25rem;
     /* A navy tint under the frost keeps text readable where the wallpaper turns gold. */
-    background: linear-gradient(rgb(255 255 255 / 0.07), rgb(255 255 255 / 0.07)), rgb(17 32 56 / 0.5);
+    background: linear-gradient(rgb(255 255 255 / 0.07), rgb(255 255 255 / 0.07)), rgb(3 24 64 / 0.55);
     padding: 1.25rem;
     box-shadow: 0 10px 30px -12px rgb(0 0 0 / 0.45);
     backdrop-filter: blur(20px) saturate(140%);
@@ -171,7 +171,7 @@
   .btn {
     padding: 0.5rem 1rem;
     background: #ffffff;
-    color: #14263f;
+    color: #04235c;
   }
   .btn:hover {
     background: rgb(255 255 255 / 0.86);
@@ -220,7 +220,7 @@
   }
   /* Menus open as the system's own list, which needs solid colours. */
   select.input option {
-    background: #1b2f4d;
+    background: #062a6b;
     color: #ffffff;
   }
   .label {
@@ -243,3 +243,4 @@
     backdrop-filter: none;
   }
 }
+

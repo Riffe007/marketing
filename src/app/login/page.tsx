@@ -9,8 +9,18 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
     <main className="flex flex-1 items-center justify-center px-4 py-12">
       <div className="w-full max-w-sm">
         <div className="mb-6 text-center">
-          <p className="text-xs font-semibold uppercase tracking-widest text-accent">SAVI</p>
-          <h1 className="mt-1 text-2xl font-semibold text-brand">Marketing Hub</h1>
+          {/* The logo is shown as supplied, on white, since its navy lettering needs a light background. */}
+          <div className="mx-auto mb-5 w-fit rounded-2xl bg-white px-5 py-3 shadow-lg">
+            {/* eslint-disable-next-line @next/next/no-img-element -- a small static brand image */}
+            <img
+              src="/savi-logo.webp"
+              alt="SAVI: Strategic Alliance for Veteran Integration. Getting Veterans the Benefits they Deserve."
+              width={240}
+              height={100}
+              className="h-auto w-60"
+            />
+          </div>
+          <h1 className="text-2xl font-semibold text-brand">Marketing Hub</h1>
           <p className="mt-2 text-sm text-slate-600">
             {creating ? "Create your account to get started." : "Sign in to your account."}
           </p>

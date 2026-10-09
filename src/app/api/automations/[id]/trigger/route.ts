@@ -1,0 +1,52 @@
+import { timingSafeEqual } from "node:crypto";
+import { NextResponse } from "next/server";
+import { runAutomation, todayIn, type Automation } from "@/lib/automations";
+import { getSecret } from "@/lib/secrets";
+import { createAdminClient } from "@/lib/supabase/admin";
+
+export const maxDuration = 300;
+
+/**
+ * Lets a connected tool start an automation, for example when a new event is
+ * added in Salesforce:
+ *   POST /api/automations/<id>/trigger   Authorization: Bearer <key>
+ *   { "id": "evt-123", "event": "Resume workshop", "place": "Downtown office" }
+ * Every text value sent can be used in the campaign template as {event}, {place}
+ * and so on. "id" is optional; when given, the same id never creates a second campaign.
+ */
+export async function POST(request: Request, { params }: RouteContext<"/api/automations/[id]/trigger">) {
+  const { id } = await params;
+  if (!/^[0-9a-f-]{36}$/.test(id)) return NextResponse.json({ error: "Not found" }, { status: 404 });
+
+  const key = await getSecret(`automation:${id}`);
+  const given = request.headers.get("authorization")?.replace(/^Bearer /, "") ?? "";
+  const ok = key !== null && given.length === key.length && timingSafeEqual(Buffer.from(given), Buffer.from(key));
+  if (!ok) return NextResponse.json({ error: "Not allowed" }, { status: 401 });
+
+  const db = createAdminClient()!;
+  const { data } = await db.from("automations").select("*").eq("id", id).maybeSingle();
+  const automation = data as Automation | null;
+  if (!automation || automation.trigger_type !== "webhook") return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (!automation.enabled) return NextResponse.json({ error: "This automation is paused" }, { status: 409 });
+
+  const body = ((await request.json().catch(() => null)) ?? {}) as Record<string, unknown>;
+  const vars: Record<string, string> = {};
+  for (const [name, value] of Object.entries(body)) {
+    if (/^\w+$/.test(name) && (typeof value === "string" || typeof value === "number")) vars[name] = String(value).slice(0, 500);
+  }
+
+  const today = todayIn();
+  const template = automation.campaign_template;
+  const day = (offset: number) => new Date(new Date(`${today}T00:00:00Z`).getTime() + offset * 86400000).toISOString().slice(0, 10);
+  const startIn = Math.max(0, template.start_in_days ?? 0);
+  const result = await runAutomation(db, automation, {
+    key: typeof body.id === "string" || typeof body.id === "number" ? `event:${body.id}` : `call:${Date.now()}`,
+    start: day(startIn),
+    end: day(startIn + Math.max(1, template.length_days ?? 14) - 1),
+    vars: { year: today.slice(0, 4), ...vars },
+  });
+
+  if (result.status === "skipped") return NextResponse.json({ created: false, reason: "Already handled" });
+  if (result.status === "failed") return NextResponse.json({ created: false, error: result.error }, { status: 500 });
+  return NextResponse.json({ created: true, campaign_id: result.campaignId, pieces: result.pieces });
+}

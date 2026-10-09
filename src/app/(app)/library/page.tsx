@@ -54,7 +54,7 @@ export default async function LibraryPage({ searchParams }: PageProps<"/library"
 
   const pill = (active: boolean) =>
     `rounded-full px-3 py-1 text-xs font-medium ${
-      active ? "bg-white text-[#14263f]" : "bg-surface text-slate-600 border border-slate-200 hover:bg-slate-100"
+      active ? "bg-white text-[#04235c]" : "bg-surface text-slate-600 border border-slate-200 hover:bg-slate-100"
     }`;
 
   return (

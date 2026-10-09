@@ -17,6 +17,7 @@ import {
   Plug,
   Plus,
   UserRound,
+  Zap,
   type LucideIcon,
 } from "lucide-react";
 import { ICON_COLORS, iconGradient } from "@/lib/apps";
@@ -36,9 +37,10 @@ type App = {
 
 const APPS: App[] = [
   { href: "/campaigns", label: "Campaigns", icon: Megaphone, colors: ICON_COLORS.red },
+  { href: "/automations", label: "Automations", icon: Zap, colors: ICON_COLORS.gold },
   { href: "/create", label: "Create", icon: PenLine, colors: ICON_COLORS.orange },
   { href: "/chat", label: "Chat", icon: MessageCircle, colors: ICON_COLORS.teal },
-  { href: "/images", label: "Images", icon: ImageIcon, colors: ICON_COLORS.gold },
+  { href: "/images", label: "Images", icon: ImageIcon, colors: ICON_COLORS.green },
   { href: "/video", label: "Video", icon: Clapperboard, colors: ICON_COLORS.red },
   { href: "/sites", label: "Websites", icon: Globe, colors: ICON_COLORS.teal },
   { href: "/calendar", label: "Calendar", icon: CalendarDays, colors: ICON_COLORS.navy },
@@ -176,7 +178,7 @@ export default async function HomePage() {
                     <li key={item.href} className="flex items-center gap-[calc(2*var(--u))]">
                       <span
                         className={`flex size-[calc(4.6*var(--u))] shrink-0 items-center justify-center rounded-full text-[calc(2.6*var(--u))] font-semibold ${
-                          item.done ? "bg-emerald-100 text-emerald-800" : "bg-white text-[#14263f]"
+                          item.done ? "bg-emerald-100 text-emerald-800" : "bg-white text-[#04235c]"
                         }`}
                         aria-hidden
                       >
