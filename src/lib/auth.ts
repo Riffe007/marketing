@@ -11,6 +11,7 @@ export type Profile = {
   bio: string | null;
   signoff: string | null;
   role: Role;
+  active: boolean;
 };
 
 export const requireProfile = cache(async () => {
@@ -20,16 +21,14 @@ export const requireProfile = cache(async () => {
   } = await supabase.auth.getUser();
   if (!user) redirect("/login");
 
+  // Every account has a profile, and a deactivated account cannot read its own,
+  // so a missing or inactive profile means this person no longer has access.
   const { data } = await supabase.from("profiles").select("*").eq("id", user.id).maybeSingle();
-  const profile: Profile = (data as Profile | null) ?? {
-    id: user.id,
-    email: user.email ?? "",
-    full_name: null,
-    title: null,
-    bio: null,
-    signoff: null,
-    role: "advisor",
-  };
+  const profile = data as Profile | null;
+  if (!profile || !profile.active) {
+    await supabase.auth.signOut();
+    redirect(`/login?error=${encodeURIComponent("This account has been deactivated. Ask an admin if you need access.")}`);
+  }
 
   return { supabase, user, profile };
 });

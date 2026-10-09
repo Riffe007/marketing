@@ -13,6 +13,7 @@ const TITLES: [string, string][] = [
   ["/sites", "Websites"],
   ["/reports", "Reports"],
   ["/activity", "Activity"],
+  ["/users", "People"],
   ["/create", "Create"],
   ["/chat", "Chat"],
   ["/images", "Images"],

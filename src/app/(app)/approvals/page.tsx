@@ -22,6 +22,9 @@ export default async function ApprovalsPage({ searchParams }: PageProps<"/approv
   const { supabase, profile } = await requireProfile();
   const { ok, error } = await searchParams;
   const approver = can(profile, "content.approve");
+  const { data: othersCanApprove } = await supabase.rpc("other_approver_exists");
+  /** Your own work needs a different approver, unless you are the only one there is. */
+  const mine = (ownerId: string) => ownerId === profile.id && Boolean(othersCanApprove);
 
   // Approvers see everything waiting; everyone else sees what they have sent.
   let contentQuery = supabase
@@ -83,7 +86,10 @@ export default async function ApprovalsPage({ searchParams }: PageProps<"/approv
               <Link className="btn-secondary" href={`/sites/${site.id}`}>
                 Open and preview
               </Link>
-              {approver && site.status === "in_review" && (
+              {approver && site.status === "in_review" && mine(site.owner_id) && (
+                <span className="text-sm text-slate-600">This is yours, so another approver needs to publish it.</span>
+              )}
+              {approver && site.status === "in_review" && !mine(site.owner_id) && (
                 <form action={reviewSite} className="flex flex-1 flex-wrap items-center gap-2">
                   <input type="hidden" name="id" value={site.id} />
                   <input name="note" className="input min-w-40 flex-1" placeholder="Note if sending back" aria-label="Note" />
@@ -126,7 +132,10 @@ export default async function ApprovalsPage({ searchParams }: PageProps<"/approv
               <Link className="btn-secondary" href={`/library/${item.id}`}>
                 Open
               </Link>
-              {approver && item.status === "in_review" && (
+              {approver && item.status === "in_review" && mine(item.user_id) && (
+                <span className="text-sm text-slate-600">This is yours, so another approver needs to sign it off.</span>
+              )}
+              {approver && item.status === "in_review" && !mine(item.user_id) && (
                 <form action={reviewContent} className="flex flex-1 flex-wrap items-center gap-2">
                   <input type="hidden" name="id" value={item.id} />
                   <input name="note" className="input min-w-40 flex-1" placeholder="Note if sending back" aria-label="Note" />

@@ -13,7 +13,10 @@ import type { ToolDef } from "@/lib/tools/types";
 
 // Roles ----------------------------------------------------------------------
 
-/** Lowest to highest. "manager" is reserved for the permissions phase. */
+/**
+ * Lowest to highest. Managers approve content and see the team's work; admins
+ * also manage people, models, integrations and automations.
+ */
 export const ROLES = ["advisor", "manager", "admin"] as const;
 export type Role = (typeof ROLES)[number];
 
@@ -35,6 +38,7 @@ export type Capability =
   | "benchmarks.edit"
   | "activity.view"
   | "automations.manage"
+  | "users.manage"
   | "agent.edit";
 
 /** `resource` is the thing being acted on, when the answer depends on its owner. */
@@ -43,14 +47,16 @@ export function can(actor: Actor, capability: Capability, resource?: { ownerId?:
     case "models.manage":
     case "integrations.manage":
     case "knowledge.manage":
-    case "content.viewAll":
+    case "users.manage":
     case "activity.view":
     // Automations run unattended and spend on AI, so setting them up is limited to admins for now.
     case "automations.manage":
       return hasRole(actor, "admin");
+    case "content.viewAll":
     case "content.approve":
       // Mirrors can_approve() in the database, which is what actually enforces it.
-      return hasRole(actor, "admin");
+      // (The database also stops people approving their own work once a second approver exists.)
+      return hasRole(actor, "manager");
     case "benchmarks.edit":
       // Industry averages move over time, so the whole team keeps them current. Changes are recorded.
       return hasRole(actor, "advisor");

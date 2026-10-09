@@ -27,6 +27,9 @@ export default async function ContentPage({ params, searchParams }: PageProps<"/
     .eq("id", id)
     .maybeSingle();
   if (!item) notFound();
+  const { data: othersCanApprove } = await supabase.rpc("other_approver_exists");
+  const isOwner = item.user_id === profile.id;
+  const mayApprove = can(profile, "content.approve") && !(isOwner && othersCanApprove);
   const { data: versions } = await supabase
     .from("content_versions")
     .select("id, at, status, title, body, profiles(full_name, email)")
@@ -56,8 +59,8 @@ export default async function ContentPage({ params, searchParams }: PageProps<"/
       <Editor
         key={`${item.status}-${item.scheduled_for}`}
         item={item}
-        isOwner={item.user_id === profile.id}
-        canApprove={can(profile, "content.approve")}
+        isOwner={isOwner}
+        canApprove={mayApprove}
       />
       <Notice ok={ok} error={error} />
       {versions && versions.length > 1 && (

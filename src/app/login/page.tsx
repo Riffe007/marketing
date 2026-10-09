@@ -22,7 +22,7 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
           </div>
           <h1 className="text-2xl font-semibold text-brand">Marketing Hub</h1>
           <p className="mt-2 text-sm text-slate-600">
-            {creating ? "Create your account to get started." : "Sign in to your account."}
+            {creating ? "Create your account. You need an invitation from a SAVI admin." : "Sign in to your account."}
           </p>
         </div>
 

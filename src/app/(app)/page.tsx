@@ -17,6 +17,7 @@ import {
   Plug,
   Plus,
   UserRound,
+  UsersRound,
   Zap,
   type LucideIcon,
 } from "lucide-react";
@@ -52,6 +53,7 @@ const APPS: App[] = [
   { href: "/integrations", label: "Integrations", icon: Plug, colors: ICON_COLORS.slate, requires: "integrations.manage" },
   { href: "/models", label: "Models", icon: Cpu, colors: ICON_COLORS.slate, requires: "models.manage" },
   { href: "/activity", label: "Activity", icon: Activity, colors: ICON_COLORS.slate, requires: "activity.view" },
+  { href: "/users", label: "People", icon: UsersRound, colors: ICON_COLORS.slate, requires: "users.manage" },
   { href: "/profile", label: "Profile", icon: UserRound, colors: ICON_COLORS.slate },
 ];
 

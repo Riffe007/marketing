@@ -31,7 +31,8 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
 
   return (
     <>
-      <header className="border-b border-white/10 bg-white/10 text-white backdrop-blur-xl print:hidden">
+      {/* An inset line rather than a border keeps the header exactly 56px, which the home screen sits below. */}
+      <header className="bg-white/10 text-white shadow-[inset_0_-1px_0_rgb(255_255_255/0.1)] backdrop-blur-xl print:hidden">
         <div className="flex h-14 items-center gap-3 px-3 sm:px-5">
           <Link href="/" className="flex shrink-0 items-baseline gap-2">
             <span className="text-lg font-semibold tracking-wide">SAVI</span>

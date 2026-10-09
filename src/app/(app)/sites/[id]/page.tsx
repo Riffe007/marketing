@@ -12,13 +12,16 @@ export default async function SitePage({ params }: PageProps<"/sites/[id]">) {
   const site = data as Site | null;
   if (!site) notFound();
   const models = await listModels(supabase, true, "chat");
+  const { data: othersCanApprove } = await supabase.rpc("other_approver_exists");
+  const isOwner = site.owner_id === profile.id;
 
   return (
     <Builder
       site={site}
       userId={profile.id}
-      isOwner={site.owner_id === profile.id}
-      canApprove={can(profile, "content.approve")}
+      isOwner={isOwner}
+      // Publishing your own page needs someone else once a second approver exists.
+      canApprove={can(profile, "content.approve") && !(isOwner && Boolean(othersCanApprove))}
       models={models.map((m) => ({ id: m.id, label: m.label }))}
     />
   );

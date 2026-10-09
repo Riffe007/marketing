@@ -30,11 +30,21 @@ Next.js (App Router) on Vercel, Supabase (auth, Postgres, pgvector), OpenAI-comp
    ```
    Under Authentication → URL Configuration, set the Site URL to the deployed URL and add `<url>/auth/confirm` to the redirect URLs.
 2. **Environment**: copy `.env.example` to `.env.local` and fill in the three Supabase values. Set the same variables in Vercel.
-3. **Run**: `pnpm dev`, sign up (the first account becomes the admin), and follow the Getting started checklist on the home screen.
+3. **Run**: `pnpm dev`, sign up (the first account becomes the admin; everyone after needs an invitation), and follow the Getting started checklist on the home screen.
 
 To promote someone else to admin, set `role = 'admin'` on their row in `profiles`.
 
 For local development, `supabase start` runs the stack in Docker and applies the migrations.
+
+## People and roles
+
+- **Sign-up is by invitation only.** An admin invites an email address on the People screen; the database refuses sign-up for anyone else. The very first account on an empty hub becomes the admin.
+- **Three roles.** Advisors create. Managers also approve content and see the whole team's work. Admins also manage people, models, integrations and automations.
+- **No approving your own work.** Once the hub has a second approver, nobody can approve their own content or publish their own page. While there is only one approver, they can.
+- **Deactivating someone** cuts off their access immediately, including any session they already have, and keeps everything they made. Reactivating restores it.
+- **There is always an active admin.** The last one cannot be demoted or deactivated.
+
+A new table added in a later migration needs the "active accounts only" policy from `20261009010000_access_control.sql`.
 
 ## The approval gate
 
@@ -46,7 +56,7 @@ Nothing reaches the public without an approver's sign-off, and this is enforced 
 - A website's public version only changes when an approver publishes it. Published pages are served at `/s/<name>` in a sandbox, so nothing in a page can reach a signed-in hub session.
 - Agents still ask the person running them before any action that sends, posts or creates something.
 
-Approvers are admins for now (`can_approve()` in the database, `content.approve` in `src/lib/policy.ts`); the manager role will join both.
+Approvers are managers and admins (`can_approve()` in the database, `content.approve` in `src/lib/policy.ts`).
 
 ## Deployment
 
@@ -125,6 +135,8 @@ Knowledge base search always uses OpenAI embeddings, so the OpenAI provider need
 Data access itself is enforced by row-level security in `supabase/migrations`; keep the two in step.
 
 ## Not built yet
+
+- Invitations are not emailed; the admin sends the sign-up link themselves.
 
 - Automations cannot be edited after creation (pause, delete and recreate), and only admins can set them up.
 - Approvers are not notified when an automation puts pieces in their inbox; the header count is the only signal.
