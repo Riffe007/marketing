@@ -30,7 +30,12 @@ Next.js (App Router) on Vercel, Supabase (auth, Postgres, pgvector), OpenAI-comp
    ```
    Under Authentication → URL Configuration, set the Site URL to the deployed URL and add `<url>/auth/confirm` to the redirect URLs.
 2. **Environment**: copy `.env.example` to `.env.local` and fill in the three Supabase values. Set the same variables in Vercel.
-3. **Run**: `pnpm dev`, sign up (the first account becomes the admin; everyone after needs an invitation), and follow the Getting started checklist on the home screen.
+3. **First admin**: invite yourself in the database, since every account, the first included, needs an invitation:
+   ```sql
+   insert into public.invitations (email, role) values ('you@example.org', 'admin');
+   ```
+   Locally, run it in Studio's SQL editor (http://127.0.0.1:54323); in production, in the Supabase dashboard's SQL editor.
+4. **Run**: `pnpm dev`, sign up with that email, and follow the Getting started checklist on the home screen.
 
 To promote someone else to admin, set `role = 'admin'` on their row in `profiles`.
 
@@ -38,7 +43,7 @@ For local development, `supabase start` runs the stack in Docker and applies the
 
 ## People and roles
 
-- **Sign-up is by invitation only.** An admin invites an email address on the People screen; the database refuses sign-up for anyone else. The very first account on an empty hub becomes the admin.
+- **Sign-up is by invitation only.** An admin invites an email address on the People screen; the database refuses sign-up for anyone else. The first admin is invited directly in the database (Setup, step 3), so nobody can claim an empty hub.
 - **Three roles.** Advisors create. Managers also approve content and see the whole team's work. Admins also manage people, models, integrations and automations.
 - **No approving your own work.** Once the hub has a second approver, nobody can approve their own content or publish their own page. While there is only one approver, they can.
 - **Deactivating someone** cuts off their access immediately, including any session they already have, and keeps everything they made. Reactivating restores it.
@@ -74,7 +79,9 @@ When it fires, the hub creates the campaign in the owner's name, has the AI plan
 
 Automations never approve or publish. Each occasion (a given day, observance or incoming event) is acted on once, however often the timer runs. Runs and failures are listed on the Automations screen and in Activity.
 
-The timer is `/api/cron/publish`, which runs due automations and then sends due content.
+The timer is `/api/cron/publish`. It sends due content first, then starts each due automation in a request of its own (`/api/cron/automation`), so a slow AI plan never holds up sending or another automation. A run cut off part-way is retried on the next timer run after 15 minutes, and the half-made campaign it left is removed.
+
+A connected tool calling an automation's address gets an answer straight away (`202`, `{"created": true, "status": "drafting"}`, or `{"created": false, "reason": "Already handled"}`); the campaign is drafted in the background and appears on the Automations screen.
 
 ## Results and reports
 
@@ -141,7 +148,7 @@ Data access itself is enforced by row-level security in `supabase/migrations`; k
 - Automations cannot be edited after creation (pause, delete and recreate), and only admins can set them up.
 - Approvers are not notified when an automation puts pieces in their inbox; the header count is the only signal.
 
-- The scheduler has no cron entry yet; add one at deploy time (Vercel's free plan allows daily runs only). Until then an approver uses "Send what is due now" on the calendar.
+- The scheduler runs once a day on Vercel's free plan (13:00 UTC, set in `vercel.json`). Between runs an approver can use "Send what is due now" on the calendar.
 - Posting goes through one webhook automation that routes by channel; there are no direct social or email-platform connections yet.
 - Calendar items cannot be dragged to reschedule; open the item and change its time.
 - Website builder: one page per site, no forms that collect data, no custom domains.

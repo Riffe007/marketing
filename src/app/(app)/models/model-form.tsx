@@ -1,12 +1,12 @@
 "use client";
 
 import { useState } from "react";
-import { PROVIDER_PRESETS } from "@/lib/models";
+import { PROVIDER_PRESETS } from "@/lib/provider-presets";
 import { addProvider } from "../platform-actions";
 
 /** "Add an AI provider": pick who it is, paste the key, optionally name a first model. */
 export function ProviderForm() {
-  const [presetId, setPresetId] = useState<string>("anthropic");
+  const [presetId, setPresetId] = useState<string>("openai");
   const preset = PROVIDER_PRESETS.find((p) => p.id === presetId) ?? PROVIDER_PRESETS[0];
   const custom = preset.id === "custom";
 

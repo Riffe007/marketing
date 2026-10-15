@@ -1,8 +1,9 @@
 "use client";
 
 import { useState } from "react";
-import { WEEKDAYS, type TriggerType } from "@/lib/automations";
+import type { TriggerType } from "@/lib/automations";
 import { AUDIENCES, CHANNELS } from "@/lib/channels";
+import { WEEKDAYS } from "@/lib/weekdays";
 import { createAutomation } from "../automation-actions";
 
 const TRIGGERS: { id: TriggerType; label: string; help: string }[] = [

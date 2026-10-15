@@ -7,7 +7,7 @@ const PUBLIC_PATHS = ["/login", "/auth", "/s", "/api/cron", "/api/metrics", "/ap
 export async function proxy(request: NextRequest) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
-  if (!url || !key) return NextResponse.next({ request });
+  if (!url || !key) return new NextResponse("The hub is not configured: the Supabase settings are missing.", { status: 500 });
 
   let response = NextResponse.next({ request });
 

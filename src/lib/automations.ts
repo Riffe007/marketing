@@ -4,6 +4,7 @@ import { CHANNEL_IDS } from "@/lib/channels";
 import { observancesFor } from "@/lib/observances";
 import { planCampaign } from "@/lib/planner";
 import { audit } from "@/lib/policy";
+import { WEEKDAYS } from "@/lib/weekdays";
 
 /** Automated campaigns: when something happens, create a campaign, have the AI draft it, and send it for approval. */
 
@@ -38,8 +39,6 @@ export type Automation = {
   };
   auto_submit: boolean;
 };
-
-export const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 
 const TZ = "America/New_York";
 const isoDay = new Intl.DateTimeFormat("en-CA", { timeZone: TZ }); // YYYY-MM-DD
@@ -122,25 +121,67 @@ const fill = (text: string | undefined, vars: Record<string, string>) =>
 
 export type RunResult = { status: "done" | "failed" | "skipped"; campaignId?: string; pieces?: number; error?: string };
 
+/** A run still "running" after this long was cut off (the server stopped it) and may be retried. */
+const STALE_RUN_MS = 15 * 60 * 1000;
+
+/**
+ * Claims an occasion so it is only acted on once, even if two runs overlap.
+ * Returns the run's id, or null when it has already been handled. A run that
+ * was cut off part-way is reclaimed, and the half-made campaign it left removed.
+ */
+export async function claimOccasion(db: SupabaseClient, automationId: string, key: string): Promise<number | null> {
+  const { data: run } = await db
+    .from("automation_runs")
+    .insert({ automation_id: automationId, run_key: key })
+    .select("id")
+    .single();
+  if (run) return run.id;
+
+  const { data: stale } = await db
+    .from("automation_runs")
+    .select("id, campaign_id")
+    .eq("automation_id", automationId)
+    .eq("run_key", key)
+    .eq("status", "running")
+    .lt("at", new Date(Date.now() - STALE_RUN_MS).toISOString())
+    .maybeSingle();
+  if (!stale) return null;
+  const { data: reclaimed } = await db
+    .from("automation_runs")
+    .update({ at: new Date().toISOString(), campaign_id: null })
+    .eq("id", stale.id)
+    .eq("status", "running")
+    .lt("at", new Date(Date.now() - STALE_RUN_MS).toISOString())
+    .select("id")
+    .maybeSingle();
+  if (!reclaimed) return null;
+  if (stale.campaign_id) {
+    await db.from("content_items").delete().eq("campaign_id", stale.campaign_id).in("status", ["draft", "in_review"]);
+    await db.from("campaigns").delete().eq("id", stale.campaign_id);
+  }
+  return reclaimed.id;
+}
+
 /**
  * Acts on one occasion: creates the campaign in the owner's name, has the AI
  * plan and draft it, and (if set) sends the drafts for approval. It never
- * approves anything. `db` is the server's own client.
+ * approves anything. `db` is the server's own client. Pass `runId` when the
+ * occasion has already been claimed with claimOccasion.
  */
-export async function runAutomation(db: SupabaseClient, automation: Automation, occasion: Occasion): Promise<RunResult> {
-  // Claiming the occasion first is what prevents duplicates if two runs overlap.
-  const { data: run, error: claimError } = await db
-    .from("automation_runs")
-    .insert({ automation_id: automation.id, run_key: occasion.key })
-    .select("id")
-    .single();
-  if (claimError || !run) return { status: "skipped" };
+export async function runAutomation(
+  db: SupabaseClient,
+  automation: Automation,
+  occasion: Occasion,
+  runId?: number,
+): Promise<RunResult> {
+  const id = runId ?? (await claimOccasion(db, automation.id, occasion.key));
+  if (id === null) return { status: "skipped" };
 
   const finish = async (result: RunResult) => {
     await db
       .from("automation_runs")
       .update({ status: result.status, campaign_id: result.campaignId ?? null, pieces: result.pieces ?? null, error: result.error ?? null })
-      .eq("id", run.id);
+      .eq("id", id);
     await audit(db, {
       actorId: automation.owner_id,
       type: result.status === "done" ? "automation.ran" : "automation.failed",
@@ -175,6 +216,8 @@ export async function runAutomation(db: SupabaseClient, automation: Automation, 
       .single();
     if (error || !campaign) throw new Error(error?.message ?? "The campaign could not be created.");
     campaignId = campaign.id;
+    // Recorded straight away so a retry after a cut-off run can clear it up.
+    await db.from("automation_runs").update({ campaign_id: campaignId }).eq("id", id);
 
     const pieces = await planCampaign(db, campaign, owner as Profile, true);
 
@@ -188,17 +231,10 @@ export async function runAutomation(db: SupabaseClient, automation: Automation, 
   }
 }
 
-/** Runs every enabled automation that has an occasion due today. Called by the timer. */
-export async function runDueAutomations(db: SupabaseClient, today = todayIn()) {
+/** Every enabled automation's occasions due today. The timer runs each one separately. */
+export async function dueOccasions(db: SupabaseClient, today = todayIn()) {
   const { data } = await db.from("automations").select("*").eq("enabled", true);
-  const summary = { checked: 0, ran: 0, failed: 0 };
-  for (const automation of (data ?? []) as Automation[]) {
-    summary.checked++;
-    for (const occasion of occasionsDue(automation, today)) {
-      const result = await runAutomation(db, automation, occasion);
-      if (result.status === "done") summary.ran++;
-      if (result.status === "failed") summary.failed++;
-    }
-  }
-  return summary;
+  return ((data ?? []) as Automation[]).flatMap((automation) =>
+    occasionsDue(automation, today).map((occasion) => ({ automation, occasion })),
+  );
 }

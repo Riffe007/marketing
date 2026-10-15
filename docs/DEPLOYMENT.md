@@ -16,7 +16,8 @@ Until setup is finished, only the checks run.
 
 1. Create a project at supabase.com and note its **database password** and **project reference** (the code in its URL).
 2. Create an access token at supabase.com/dashboard/account/tokens.
-3. In the project, under Authentication → URL Configuration, set the Site URL to the production address and add `<address>/auth/confirm` to the redirect URLs.
+3. In the project, under Authentication → URL Configuration, set the Site URL to the production address and add `<address>/auth/confirm` to the redirect URLs. Without this, confirmation emails link to localhost.
+4. Under Authentication → Emails, either connect your own email service (SMTP) or turn off "Confirm email". Supabase's built-in sender allows only a few emails an hour, and sign-up is already invitation-only.
 
 ### 2. Vercel
 
@@ -50,7 +51,17 @@ In the repository, under Settings → Secrets and variables → Actions:
 
 Setting `DEPLOY_ENABLED` to `true` is what switches production deploys on. Do it last.
 
-### 4. Recommended
+### 4. The first admin
+
+Every account needs an invitation, the first one included. After the database has been updated for the first time, open the Supabase dashboard's SQL editor and run:
+
+```sql
+insert into public.invitations (email, role) values ('you@example.org', 'admin');
+```
+
+Then sign up on the hub with that email. Further people are invited from the People screen.
+
+### 5. Recommended
 
 - **Protect `main`.** Under Settings → Branches, require a pull request and the "Checks" jobs to pass before merging.
 - **Add an approval step.** Under Settings → Environments → production, add required reviewers. Both the database and app steps then wait for a person to approve.

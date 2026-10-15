@@ -59,6 +59,7 @@ export async function planCampaign(
     : "";
 
   const { client, model } = await resolveModel(db);
+  // A time limit, so a stalled request fails with a clear error well inside the server's own limit.
   const completion = await client.chat.completions.create({
     model,
     response_format: { type: "json_object" },
@@ -87,7 +88,7 @@ export async function planCampaign(
           .join("\n\n"),
       },
     ],
-  });
+  }, { timeout: 120_000, maxRetries: 1 });
 
   const raw = completion.choices[0]?.message?.content ?? "";
   void recordUsage(db, {

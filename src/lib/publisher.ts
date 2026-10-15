@@ -34,49 +34,52 @@ export async function publishDue(client: SupabaseClient): Promise<PublishSummary
     return { due: due.length, sent: 0, failed: 0, reason: "No webhook automation is connected, so nothing was sent." };
   }
 
+  // Sent side by side, so one slow reply cannot push the batch past the time limit.
   let sent = 0;
   let failed = 0;
-  for (const item of due) {
-    let result: string;
-    let ok = false;
-    try {
-      const res = await fetch(secrets.url, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          ...(secrets.secret ? { "X-Webhook-Secret": secrets.secret } : {}),
-        },
-        body: JSON.stringify({
-          id: item.id,
-          channel: item.channel,
-          title: item.title,
-          body: item.body,
-          scheduled_for: item.scheduled_for,
-          campaign: (item.campaigns as unknown as { name: string } | null)?.name ?? null,
-          author: (item.profiles as unknown as { full_name: string | null; email: string } | null)?.full_name ?? null,
-        }),
-        signal: AbortSignal.timeout(20_000),
-      });
-      ok = res.ok;
-      result = ok ? "Sent to the publishing automation." : `The automation answered with an error (${res.status}).`;
-    } catch (error) {
-      result = error instanceof Error ? error.message : "Sending failed.";
-    }
+  await Promise.all(
+    due.map(async (item) => {
+      let result: string;
+      let ok = false;
+      try {
+        const res = await fetch(secrets.url, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            ...(secrets.secret ? { "X-Webhook-Secret": secrets.secret } : {}),
+          },
+          body: JSON.stringify({
+            id: item.id,
+            channel: item.channel,
+            title: item.title,
+            body: item.body,
+            scheduled_for: item.scheduled_for,
+            campaign: (item.campaigns as unknown as { name: string } | null)?.name ?? null,
+            author: (item.profiles as unknown as { full_name: string | null; email: string } | null)?.full_name ?? null,
+          }),
+          signal: AbortSignal.timeout(20_000),
+        });
+        ok = res.ok;
+        result = ok ? "Sent to the publishing automation." : `The automation answered with an error (${res.status}).`;
+      } catch (error) {
+        result = error instanceof Error ? error.message : "Sending failed.";
+      }
 
-    await client.from("publish_log").insert({ content_item_id: item.id, channel: item.channel, ok, detail: result });
+      await client.from("publish_log").insert({ content_item_id: item.id, channel: item.channel, ok, detail: result });
 
-    if (ok) {
-      sent++;
-      await client
-        .from("content_items")
-        .update({ status: "posted", posted_at: new Date().toISOString(), publish_result: result })
-        .eq("id", item.id)
-        .eq("status", "approved");
-    } else {
-      // Left as approved so the next run tries again.
-      failed++;
-      await client.from("content_items").update({ publish_result: result }).eq("id", item.id);
-    }
-  }
+      if (ok) {
+        sent++;
+        await client
+          .from("content_items")
+          .update({ status: "posted", posted_at: new Date().toISOString(), publish_result: result })
+          .eq("id", item.id)
+          .eq("status", "approved");
+      } else {
+        // Left as approved so the next run tries again.
+        failed++;
+        await client.from("content_items").update({ publish_result: result }).eq("id", item.id);
+      }
+    }),
+  );
   return { due: due.length, sent, failed };
 }

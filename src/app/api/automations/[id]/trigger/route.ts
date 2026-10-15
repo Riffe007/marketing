@@ -1,6 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
-import { NextResponse } from "next/server";
-import { runAutomation, todayIn, type Automation } from "@/lib/automations";
+import { after, NextResponse } from "next/server";
+import { claimOccasion, runAutomation, todayIn, type Automation } from "@/lib/automations";
 import { getSecret } from "@/lib/secrets";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -13,6 +13,10 @@ export const maxDuration = 300;
  *   { "id": "evt-123", "event": "Resume workshop", "place": "Downtown office" }
  * Every text value sent can be used in the campaign template as {event}, {place}
  * and so on. "id" is optional; when given, the same id never creates a second campaign.
+ *
+ * It replies as soon as the campaign is accepted (202), because tools such as
+ * Zapier give up after about 30 seconds; the AI then plans it in the background.
+ * Progress and any failure show on the Automations screen.
  */
 export async function POST(request: Request, { params }: RouteContext<"/api/automations/[id]/trigger">) {
   const { id } = await params;
@@ -39,14 +43,15 @@ export async function POST(request: Request, { params }: RouteContext<"/api/auto
   const template = automation.campaign_template;
   const day = (offset: number) => new Date(new Date(`${today}T00:00:00Z`).getTime() + offset * 86400000).toISOString().slice(0, 10);
   const startIn = Math.max(0, template.start_in_days ?? 0);
-  const result = await runAutomation(db, automation, {
+  const occasion = {
     key: typeof body.id === "string" || typeof body.id === "number" ? `event:${body.id}` : `call:${Date.now()}`,
     start: day(startIn),
     end: day(startIn + Math.max(1, template.length_days ?? 14) - 1),
     vars: { year: today.slice(0, 4), ...vars },
-  });
+  };
+  const runId = await claimOccasion(db, automation.id, occasion.key);
+  if (runId === null) return NextResponse.json({ created: false, reason: "Already handled" });
 
-  if (result.status === "skipped") return NextResponse.json({ created: false, reason: "Already handled" });
-  if (result.status === "failed") return NextResponse.json({ created: false, error: result.error }, { status: 500 });
-  return NextResponse.json({ created: true, campaign_id: result.campaignId, pieces: result.pieces });
+  after(() => runAutomation(db, automation, occasion, runId));
+  return NextResponse.json({ created: true, status: "drafting" }, { status: 202 });
 }
