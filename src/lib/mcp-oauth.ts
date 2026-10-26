@@ -127,6 +127,12 @@ export class HubOAuthProvider implements OAuthClientProvider {
   }
 
   redirectToAuthorization(url: URL) {
+    // Google only gives a refresh token when asked for offline access; without one the
+    // connection would stop working after an hour.
+    if (url.hostname === "accounts.google.com") {
+      url.searchParams.set("access_type", "offline");
+      url.searchParams.set("prompt", "consent");
+    }
     this.authorizationUrl = url;
   }
 
