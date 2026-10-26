@@ -14,11 +14,20 @@ import type { ToolDef } from "@/lib/tools/types";
 // Roles ----------------------------------------------------------------------
 
 /**
- * Lowest to highest. Managers approve content and see the team's work; admins
- * also manage people, models, integrations and automations.
+ * Lowest to highest. Managers approve content and see the team's work; the
+ * board has the same oversight and approval under its own name; admins also
+ * manage people, models, integrations and automations.
  */
-export const ROLES = ["advisor", "manager", "admin"] as const;
+export const ROLES = ["advisor", "manager", "board", "admin"] as const;
 export type Role = (typeof ROLES)[number];
+
+/** How each role is shown on screen. */
+export const ROLE_LABELS: Record<Role, string> = {
+  advisor: "Advisor",
+  manager: "Manager",
+  board: "Board of Directors",
+  admin: "Admin",
+};
 
 type Actor = { id: string; role: Role };
 

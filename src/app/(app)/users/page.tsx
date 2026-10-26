@@ -2,7 +2,7 @@ import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import { Notice } from "@/components/notice";
 import { requireProfile } from "@/lib/auth";
-import { ROLES, can } from "@/lib/policy";
+import { ROLES, ROLE_LABELS, can, type Role } from "@/lib/policy";
 import { inviteUser, revokeInvite, updateUser } from "../user-actions";
 
 const day = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "America/New_York" });
@@ -10,6 +10,7 @@ const day = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", y
 const ROLE_HELP: Record<string, string> = {
   advisor: "Creates content, campaigns, pages and agents. Cannot approve.",
   manager: "Everything an advisor can do, plus approving content and seeing the whole team's work.",
+  board: "Everything a manager can do: oversight of the whole team's work and approving content.",
   admin: "Everything a manager can do, plus managing people, models, integrations and automations.",
 };
 
@@ -61,7 +62,7 @@ export default async function UsersPage({ searchParams }: PageProps<"/users">) {
                   <select name="role" defaultValue={person.role} aria-label={`Role for ${person.email}`} className="input w-auto py-1.5 capitalize">
                     {ROLES.map((role) => (
                       <option key={role} value={role}>
-                        {role}
+                        {ROLE_LABELS[role]}
                       </option>
                     ))}
                   </select>
@@ -94,14 +95,14 @@ export default async function UsersPage({ searchParams }: PageProps<"/users">) {
               <select id="role" name="role" className="input capitalize" defaultValue="advisor">
                 {ROLES.map((role) => (
                   <option key={role} value={role}>
-                    {role}
+                    {ROLE_LABELS[role]}
                   </option>
                 ))}
               </select>
               <ul className="hint space-y-1">
                 {ROLES.map((role) => (
                   <li key={role}>
-                    <span className="font-medium capitalize">{role}:</span> {ROLE_HELP[role]}
+                    <span className="font-medium">{ROLE_LABELS[role]}:</span> {ROLE_HELP[role]}
                   </li>
                 ))}
               </ul>
@@ -118,7 +119,7 @@ export default async function UsersPage({ searchParams }: PageProps<"/users">) {
                 {invites.map((invite) => (
                   <li key={invite.email} className="flex flex-wrap items-center gap-2 py-2">
                     <span className="mr-auto min-w-0 truncate text-slate-900">
-                      {invite.email} <span className="text-xs capitalize text-slate-500">· {invite.role}</span>
+                      {invite.email} <span className="text-xs capitalize text-slate-500">· {ROLE_LABELS[invite.role as Role] ?? invite.role}</span>
                     </span>
                     <form action={revokeInvite}>
                       <input type="hidden" name="email" value={invite.email} />

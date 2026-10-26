@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { CircleCheckBig, Plus } from "lucide-react";
-import { can } from "@/lib/policy";
+import { ROLE_LABELS, can } from "@/lib/policy";
 import { Nav } from "@/components/nav";
 import { requireProfile } from "@/lib/auth";
 import { signOut } from "../login/actions";
@@ -63,8 +63,8 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
             <Link href="/profile" className="hidden max-w-56 truncate text-white/80 hover:text-white lg:inline">
               {profile.full_name || profile.email}
               {profile.role !== "advisor" && (
-                <span className="ml-2 rounded bg-accent px-1.5 py-0.5 text-xs font-semibold capitalize text-[#04235c]">
-                  {profile.role}
+                <span className="ml-2 rounded bg-accent px-1.5 py-0.5 text-xs font-semibold text-[#04235c]">
+                  {ROLE_LABELS[profile.role]}
                 </span>
               )}
             </Link>
