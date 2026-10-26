@@ -1,9 +1,9 @@
 import { NextResponse } from "next/server";
 import type { Profile } from "@/lib/auth";
-import { VIDEO_SECONDS, VIDEO_SIZES, referenceImage, type MediaItem } from "@/lib/media";
-import { resolveModel } from "@/lib/models";
-import { audit, recordUsage, reviewOutgoingText } from "@/lib/policy";
+import { VIDEO_SECONDS, VIDEO_SIZES, referenceImage } from "@/lib/media";
+import { reviewOutgoingText } from "@/lib/policy";
 import { createClient } from "@/lib/supabase/server";
+import { startVideo } from "@/lib/videos";
 
 export const maxDuration = 120;
 
@@ -31,36 +31,14 @@ export async function POST(request: Request) {
     const review = reviewOutgoingText(prompt, { id: user.id, role: (profile as Profile | null)?.role ?? "advisor" });
     if (review.blocked) return NextResponse.json({ error: review.blocked }, { status: 422 });
 
-    const resolved = await resolveModel(supabase, String(form.get("modelId") ?? "") || null, "video");
-    const job = await resolved.client.videos.create({
-      model: resolved.model,
+    const item = await startVideo(supabase, user.id, {
       prompt,
       size,
       seconds,
-      ...(reference ? { input_reference: reference } : {}),
+      modelId: String(form.get("modelId") ?? "") || null,
+      reference,
     });
-
-    const { data: item, error } = await supabase
-      .from("media_items")
-      .insert({
-        kind: "video",
-        prompt,
-        model_label: resolved.label,
-        model_ref: resolved.id,
-        status: "processing",
-        job_id: job.id,
-      })
-      .select("*")
-      .single();
-    if (error) throw new Error(error.message);
-
-    void recordUsage(supabase, { userId: user.id, feature: "video", model: resolved.model, inputChars: prompt.length, units: Number(seconds) });
-    void audit(supabase, {
-      actorId: user.id,
-      type: "video.started",
-      detail: { model: resolved.model, size, seconds, fromImage: Boolean(reference), prompt },
-    });
-    return NextResponse.json({ item: { ...(item as MediaItem), url: null } });
+    return NextResponse.json({ item: { ...item, url: null } });
   } catch (error) {
     console.error("Video generation failed to start", error);
     const message = error instanceof Error ? error.message : "The video could not be started.";

@@ -3,6 +3,7 @@ import { generateImage } from "@/lib/images";
 import { retrieveContext } from "@/lib/kb";
 import { IMAGE_SIZES } from "@/lib/media";
 import { audit } from "@/lib/policy";
+import { HUB_TOOLS } from "./hub";
 import type { ToolDef } from "./types";
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -171,4 +172,5 @@ export const BUILTIN_TOOLS: ToolDef[] = [
       return data;
     },
   },
+  ...HUB_TOOLS,
 ];

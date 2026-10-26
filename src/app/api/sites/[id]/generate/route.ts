@@ -4,7 +4,7 @@ import { retrieveContext, type KbMatch } from "@/lib/kb";
 import { resolveModel } from "@/lib/models";
 import { audit, recordUsage, reviewOutgoingText } from "@/lib/policy";
 import { SAVI_RULES } from "@/lib/prompt";
-import { SITE_DESIGNER_PROMPT, type SiteAsset } from "@/lib/sites";
+import { SITE_DESIGNER_PROMPT, siteRequest, type SiteAsset } from "@/lib/sites";
 import { createClient } from "@/lib/supabase/server";
 
 export const maxDuration = 300;
@@ -51,19 +51,7 @@ export async function POST(request: Request, { params }: RouteContext<"/api/site
         { role: "system", content: `${SAVI_RULES}\n\n${SITE_DESIGNER_PROMPT}` },
         {
           role: "user",
-          content: [
-            `Page name: ${site.name}`,
-            `Brief: ${site.brief ?? "(none)"}`,
-            assets.length
-              ? `Media you may use:\n${assets.map((a) => `- ${a.kind}: ${a.url} (file name: ${a.name})`).join("\n")}`
-              : "Media you may use: none.",
-            context.length
-              ? `Reference material from SAVI's knowledge base:\n\n${context.map((c, i) => `[${i + 1}] From "${c.title}":\n${c.content}`).join("\n\n")}`
-              : "Reference material: none. Use [placeholders] for specific facts about SAVI.",
-            current
-              ? `This is the current page:\n\n${current}\n\nMake this change and return the complete updated document, keeping everything else as it is: ${instruction || "Improve the design and wording."}`
-              : `Build the page.${instruction ? ` Also: ${instruction}` : ""}`,
-          ].join("\n\n"),
+          content: siteRequest({ name: site.name, brief: site.brief, assets, context, current, instruction }),
         },
       ],
     });

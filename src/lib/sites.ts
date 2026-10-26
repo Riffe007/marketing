@@ -47,6 +47,31 @@ Rules for the page:
 
 Reply with the HTML document only: no commentary and no code fences.`;
 
+/** The request sent with SITE_DESIGNER_PROMPT, for a new page or a change to the current one. */
+export function siteRequest(input: {
+  name: string;
+  brief: string | null;
+  assets: SiteAsset[];
+  context: { title: string; content: string }[];
+  current?: string;
+  instruction?: string;
+}) {
+  const { name, brief, assets, context, current, instruction } = input;
+  return [
+    `Page name: ${name}`,
+    `Brief: ${brief ?? "(none)"}`,
+    assets.length
+      ? `Media you may use:\n${assets.map((a) => `- ${a.kind}: ${a.url} (file name: ${a.name})`).join("\n")}`
+      : "Media you may use: none.",
+    context.length
+      ? `Reference material from SAVI's knowledge base:\n\n${context.map((c, i) => `[${i + 1}] From "${c.title}":\n${c.content}`).join("\n\n")}`
+      : "Reference material: none. Use [placeholders] for specific facts about SAVI.",
+    current
+      ? `This is the current page:\n\n${current}\n\nMake this change and return the complete updated document, keeping everything else as it is: ${instruction || "Improve the design and wording."}`
+      : `Build the page.${instruction ? ` Also: ${instruction}` : ""}`,
+  ].join("\n\n");
+}
+
 /**
  * Added to the page only while it is being edited in the builder (never saved
  * or published). Lets the person click text to retype it and click a picture
