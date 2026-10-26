@@ -70,6 +70,6 @@ Then sign up on the hub with that email. Further people are invited from the Peo
 
 - **Migrations only go forward.** A change that removes or renames something cannot be undone by reverting the code. Write a new migration to reverse it, and take a backup first for anything destructive.
 - **Rolling back the app.** Promote the previous deployment in the Vercel dashboard. This does not roll back the database.
-- **The scheduler runs once a day**, at 13:00 UTC, which is the most Vercel's free plan allows. On a paid plan, change the `schedule` in `vercel.json` (for example `*/10 * * * *` for every ten minutes).
+- **The scheduler runs once a day**, which is the most Vercel's free plan allows. It runs at 14:05 UTC, just after the 14:00 UTC slot the planner gives each piece. On a paid plan, change the `schedule` in `vercel.json` (for example `*/10 * * * *` for every ten minutes).
 - **No preview deployments.** Pull requests are checked but not deployed. A preview step can be added later.
 - **Browser tests are not part of the checks yet.**

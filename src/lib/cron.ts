@@ -6,5 +6,7 @@ export function fromScheduler(request: Request) {
   const secret = process.env.CRON_SECRET;
   const given = request.headers.get("authorization") ?? "";
   const expected = `Bearer ${secret}`;
-  return !!secret && given.length === expected.length && timingSafeEqual(Buffer.from(given), Buffer.from(expected));
+  const a = Buffer.from(given);
+  const b = Buffer.from(expected);
+  return !!secret && a.length === b.length && timingSafeEqual(a, b);
 }

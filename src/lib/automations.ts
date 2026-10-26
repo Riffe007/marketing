@@ -195,6 +195,8 @@ export async function runAutomation(
   try {
     const { data: owner } = await db.from("profiles").select("*").eq("id", automation.owner_id).maybeSingle();
     if (!owner) throw new Error("The person this automation runs for no longer has an account.");
+    // Runs with the server key, so the database's "active accounts only" rule does not apply here.
+    if (!owner.active || owner.role !== "admin") throw new Error("The person this automation runs for no longer has access to automations.");
 
     const template = automation.campaign_template;
     const name = fill(template.name, occasion.vars).slice(0, 120) || automation.name;

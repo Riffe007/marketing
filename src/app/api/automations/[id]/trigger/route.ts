@@ -24,7 +24,9 @@ export async function POST(request: Request, { params }: RouteContext<"/api/auto
 
   const key = await getSecret(`automation:${id}`);
   const given = request.headers.get("authorization")?.replace(/^Bearer /, "") ?? "";
-  const ok = key !== null && given.length === key.length && timingSafeEqual(Buffer.from(given), Buffer.from(key));
+  const a = Buffer.from(given);
+  const b = Buffer.from(key ?? "");
+  const ok = key !== null && a.length === b.length && timingSafeEqual(a, b);
   if (!ok) return NextResponse.json({ error: "Not allowed" }, { status: 401 });
 
   const db = createAdminClient()!;
