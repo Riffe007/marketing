@@ -7,7 +7,7 @@ export type ApprovalAction = { id: string; label: string; fields: PreviewField[]
 export type AgentEvent =
   | { type: "text"; delta: string }
   | { type: "tool_start"; id: string; name: string; label: string; sideEffect: boolean }
-  | { type: "tool_end"; id: string; ok: boolean; summary: string }
+  | { type: "tool_end"; id: string; ok: boolean; summary: string; image?: string }
   | { type: "approval"; runId: string; actions: ApprovalAction[] }
   | { type: "error"; message: string }
   | { type: "done" };
@@ -94,7 +94,12 @@ export async function runAgent({
       ok = false;
       result = { error: error instanceof Error ? error.message : "The tool failed." };
     }
-    emit({ type: "tool_end", id: call.id, ok, summary: summarize(result) });
+    // A tool that made an image returns its address, so the chat can show it.
+    const image =
+      result && typeof result === "object" && "image_url" in result && typeof result.image_url === "string"
+        ? result.image_url
+        : undefined;
+    emit({ type: "tool_end", id: call.id, ok, summary: summarize(result), image });
     record(call.id, result);
   }
 

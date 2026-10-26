@@ -1,9 +1,25 @@
+import { AgentChat } from "@/components/agent-chat";
 import { requireProfile } from "@/lib/auth";
 import { listModels } from "@/lib/models";
-import { Chat } from "./chat";
+
+const STARTERS = [
+  "Create a full LinkedIn ad for our next transition workshop, with an image",
+  "Plan a two-week Veterans Day campaign with posts and images for each channel",
+  "Give me five post ideas for this month",
+  "What should I say to a veteran asking where to start?",
+];
 
 export default async function ChatPage() {
   const { supabase } = await requireProfile();
   const models = await listModels(supabase, true, "chat");
-  return <Chat models={models.map((m) => ({ id: m.id, label: m.label }))} />;
+  return (
+    <AgentChat
+      endpoint="/api/chat"
+      name="the SAVI assistant"
+      title="Chat"
+      models={models.map((m) => ({ id: m.id, label: m.label }))}
+      starters={STARTERS}
+      intro="Ask the SAVI assistant anything, or have it make a full ad or campaign: copy, images and drafts saved to your library. It knows SAVI's voice and the knowledge base. Nothing is published without review, and actions in other apps wait for your approval."
+    />
+  );
 }

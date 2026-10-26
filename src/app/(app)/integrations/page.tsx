@@ -4,8 +4,16 @@ import { requireProfile } from "@/lib/auth";
 import Link from "next/link";
 import { loadCustomApis } from "@/lib/custom-apis";
 import { INTEGRATIONS } from "@/lib/integrations";
+import { loadMcpServers } from "@/lib/mcp";
 import { SECRETS_SETUP_MESSAGE, getJsonSecret, secretsAvailable } from "@/lib/secrets";
-import { disconnectIntegration, saveIntegration, testIntegration } from "../platform-actions";
+import {
+  addMcpServer,
+  disconnectIntegration,
+  saveIntegration,
+  testIntegration,
+  testMcpServer,
+  updateMcpServer,
+} from "../platform-actions";
 import { can } from "@/lib/policy";
 
 export default async function IntegrationsPage({ searchParams }: PageProps<"/integrations">) {
@@ -29,7 +37,7 @@ export default async function IntegrationsPage({ searchParams }: PageProps<"/int
       savedSecrets.set(integration.id, new Set(Object.keys(secrets)));
     }
   }
-  const apis = await loadCustomApis(supabase);
+  const [apis, mcpServers] = await Promise.all([loadCustomApis(supabase), loadMcpServers(supabase)]);
 
   return (
     <div className="space-y-6">
@@ -141,6 +149,110 @@ export default async function IntegrationsPage({ searchParams }: PageProps<"/int
           );
         })}
       </div>
+
+      <section className="space-y-4">
+        <div>
+          <h2 className="text-lg font-semibold text-brand">Apps for the assistant (MCP)</h2>
+          <p className="mt-1 max-w-2xl text-sm text-slate-600">
+            Connect other apps that offer an MCP server, such as Zapier, Make or Canva. Their tools
+            become available in Chat and to agents. Anything that changes something in those apps
+            waits for the advisor&apos;s approval first.
+          </p>
+        </div>
+        {mcpServers.length > 0 && (
+          <ul className="grid gap-4 lg:grid-cols-2">
+            {mcpServers.map((server) => (
+              <li key={server.id} className="card space-y-3">
+                <div>
+                  <span className="flex items-center gap-2">
+                    <span className="font-semibold text-brand">{server.name}</span>
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-xs font-medium ${
+                        server.enabled ? "bg-emerald-100 text-emerald-800" : "bg-slate-100 text-slate-600"
+                      }`}
+                    >
+                      {server.enabled ? "On" : "Off"}
+                    </span>
+                  </span>
+                  {server.description && <p className="mt-1 text-sm text-slate-600">{server.description}</p>}
+                  {isAdmin && <p className="mt-1 truncate font-mono text-xs text-slate-500">{server.url}</p>}
+                </div>
+                {isAdmin && (
+                  <>
+                    <form className="flex flex-wrap gap-2">
+                      <input type="hidden" name="id" value={server.id} />
+                      <button className="btn-secondary" formAction={testMcpServer}>
+                        Test
+                      </button>
+                      <button
+                        className="btn-secondary"
+                        formAction={updateMcpServer}
+                        name="intent"
+                        value={server.enabled ? "off" : "on"}
+                      >
+                        {server.enabled ? "Switch off" : "Switch on"}
+                      </button>
+                      <button className="btn-danger ml-auto" formAction={updateMcpServer} name="intent" value="delete">
+                        Remove
+                      </button>
+                    </form>
+                    <form action={updateMcpServer} className="flex gap-2">
+                      <input type="hidden" name="id" value={server.id} />
+                      <input
+                        name="key"
+                        type="password"
+                        autoComplete="off"
+                        aria-label={`New key for ${server.name}`}
+                        placeholder="Paste a new key to replace it"
+                        className="input flex-1 font-mono"
+                      />
+                      <button className="btn-secondary" name="intent" value="key">
+                        Save key
+                      </button>
+                    </form>
+                  </>
+                )}
+              </li>
+            ))}
+          </ul>
+        )}
+        {isAdmin ? (
+          <form action={addMcpServer} className="card grid gap-3 sm:grid-cols-2">
+            <h3 className="font-semibold text-brand sm:col-span-2">Connect an app</h3>
+            <div>
+              <label className="label" htmlFor="mcp-name">
+                Name
+              </label>
+              <input id="mcp-name" name="name" className="input" placeholder="e.g. Zapier" required />
+            </div>
+            <div>
+              <label className="label" htmlFor="mcp-url">
+                MCP server address
+              </label>
+              <input id="mcp-url" name="url" type="url" className="input font-mono" placeholder="https://…" required />
+            </div>
+            <div>
+              <label className="label" htmlFor="mcp-key">
+                Key or token <span className="font-normal text-slate-400">(if the app gives you one)</span>
+              </label>
+              <input id="mcp-key" name="key" type="password" autoComplete="off" className="input font-mono" />
+            </div>
+            <div>
+              <label className="label" htmlFor="mcp-description">
+                What it is for <span className="font-normal text-slate-400">(optional)</span>
+              </label>
+              <input id="mcp-description" name="description" className="input" placeholder="e.g. Posts to Facebook and Instagram" />
+            </div>
+            <div className="sm:col-span-2">
+              <button className="btn">Connect</button>
+            </div>
+          </form>
+        ) : (
+          mcpServers.length === 0 && (
+            <div className="card py-8 text-center text-sm text-slate-500">No apps connected yet.</div>
+          )
+        )}
+      </section>
 
       <section className="space-y-4">
         <div className="flex flex-wrap items-end justify-between gap-3">

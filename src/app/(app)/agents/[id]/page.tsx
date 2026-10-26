@@ -3,7 +3,7 @@ import { notFound } from "next/navigation";
 import { ICON_COLORS, iconGradient } from "@/lib/apps";
 import { requireProfile } from "@/lib/auth";
 import { loadToolbox } from "@/lib/tools";
-import { AgentChat } from "./chat";
+import { AgentChat } from "@/components/agent-chat";
 import { can } from "@/lib/policy";
 
 export default async function AgentPage({ params }: PageProps<"/agents/[id]">) {
@@ -40,7 +40,7 @@ export default async function AgentPage({ params }: PageProps<"/agents/[id]">) {
           </Link>
         )}
       </div>
-      <AgentChat agentId={agent.id} agentName={agent.name} />
+      <AgentChat endpoint={`/api/agents/${agent.id}/run`} name={agent.name} />
     </div>
   );
 }

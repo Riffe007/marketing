@@ -3,7 +3,14 @@
 import { useRef, useState } from "react";
 import type { AgentEvent, ApprovalAction } from "@/lib/agent-runner";
 
-type ToolStep = { id: string; label: string; sideEffect: boolean; status: "running" | "ok" | "failed"; summary?: string };
+type ToolStep = {
+  id: string;
+  label: string;
+  sideEffect: boolean;
+  status: "running" | "ok" | "failed";
+  summary?: string;
+  image?: string;
+};
 type Approval = {
   runId: string;
   actions: ApprovalAction[];
@@ -21,11 +28,29 @@ type Turn = {
 
 const emptyAssistant = (): Turn => ({ role: "assistant", content: "", steps: [] });
 
-export function AgentChat({ agentId, agentName }: { agentId: string; agentName: string }) {
+type Props = {
+  /** Where messages and approval decisions are sent. */
+  endpoint: string;
+  /** Who the advisor is talking to, for labels and the empty-state text. */
+  name: string;
+  /** Shows a title bar with a "New chat" button, and fills the window. */
+  title?: string;
+  /** Models to choose from; the choice is sent with each message. */
+  models?: { id: string; label: string }[];
+  /** Suggested first messages. */
+  starters?: string[];
+  intro?: string;
+};
+
+/** A conversation with an agent or the chat: streams each step, shows images, and asks before outside actions. */
+export function AgentChat({ endpoint, name, title, models = [], starters = [], intro }: Props) {
   const [turns, setTurns] = useState<Turn[]>([]);
   const [input, setInput] = useState("");
+  const [modelId, setModelId] = useState(models[0]?.id ?? "");
   const [running, setRunning] = useState(false);
+  const [copied, setCopied] = useState<number | null>(null);
   const endRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
 
   const awaiting = turns.some((t) => t.approval && !t.approval.submitted);
 
@@ -45,7 +70,9 @@ export function AgentChat({ agentId, agentName }: { agentId: string; agentName: 
       updateLast((t) => ({
         ...t,
         steps: t.steps.map((s) =>
-          s.id === event.id ? { ...s, status: event.ok ? "ok" : "failed", summary: event.summary } : s,
+          s.id === event.id
+            ? { ...s, status: event.ok ? "ok" : "failed", summary: event.summary, image: event.image }
+            : s,
         ),
       }));
     } else if (event.type === "approval") {
@@ -63,10 +90,10 @@ export function AgentChat({ agentId, agentName }: { agentId: string; agentName: 
   async function stream(payload: Record<string, unknown>) {
     setRunning(true);
     try {
-      const res = await fetch(`/api/agents/${agentId}/run`, {
+      const res = await fetch(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
+        body: JSON.stringify({ ...payload, ...(modelId ? { modelId } : {}) }),
       });
       if (!res.ok || !res.body) {
         const data = await res.json().catch(() => null);
@@ -122,14 +149,66 @@ export function AgentChat({ agentId, agentName }: { agentId: string; agentName: 
     void stream({ resume: { runId: approval.runId, approved } });
   }
 
+  async function copy(index: number) {
+    await navigator.clipboard.writeText(turns[index].content);
+    setCopied(index);
+    setTimeout(() => setCopied(null), 1500);
+  }
+
   return (
-    <div className="card flex min-h-80 flex-1 flex-col p-0">
+    <div className={`card flex flex-col p-0 ${title ? "app-fill" : "min-h-80 flex-1"}`}>
+      {title && (
+        <div className="flex shrink-0 flex-wrap items-center gap-2 border-b border-slate-200 px-4 py-2.5">
+          <h1 className="mr-auto text-lg font-semibold text-brand">{title}</h1>
+          {models.length > 1 && (
+            <select
+              aria-label="Model"
+              className="input w-auto py-1.5"
+              value={modelId}
+              onChange={(e) => setModelId(e.target.value)}
+            >
+              {models.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.label}
+                </option>
+              ))}
+            </select>
+          )}
+          <button
+            type="button"
+            className="btn-secondary"
+            onClick={() => setTurns([])}
+            disabled={running || turns.length === 0}
+          >
+            New chat
+          </button>
+        </div>
+      )}
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4" aria-live="polite">
         {turns.length === 0 && (
-          <p className="py-16 text-center text-sm text-slate-500">
-            Tell {agentName} what you need. You will see each step it takes, and nothing is sent or
-            posted without your approval.
-          </p>
+          <div className="mx-auto flex h-full max-w-xl flex-col items-center justify-center gap-4 py-12 text-center">
+            <p className="text-sm text-slate-600">
+              {intro ??
+                `Tell ${name} what you need. You will see each step it takes, and nothing is sent or posted without your approval.`}
+            </p>
+            {starters.length > 0 && (
+              <div className="grid w-full gap-2 sm:grid-cols-2">
+                {starters.map((starter) => (
+                  <button
+                    key={starter}
+                    type="button"
+                    className="btn-secondary h-full justify-start py-2 text-left"
+                    onClick={() => {
+                      setInput(starter);
+                      inputRef.current?.focus();
+                    }}
+                  >
+                    {starter}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
         )}
         {turns.map((turn, index) =>
           turn.role === "user" ? (
@@ -156,7 +235,7 @@ export function AgentChat({ agentId, agentName }: { agentId: string; agentName: 
                     </span>
                     {" · "}
                     {step.label}
-                    {step.sideEffect && (
+                    {step.sideEffect && step.status !== "running" && (
                       <span className="ml-2 rounded bg-amber-100 px-1.5 py-0.5 font-medium text-amber-900">
                         approved by you
                       </span>
@@ -165,6 +244,18 @@ export function AgentChat({ agentId, agentName }: { agentId: string; agentName: 
                   {step.summary && <p className="mt-2 break-words font-mono text-slate-600">{step.summary}</p>}
                 </details>
               ))}
+              {turn.steps
+                .filter((step) => step.image)
+                .map((step) => (
+                  // Signed storage addresses are not known to next/image, and these are previews only.
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    key={`${step.id}-image`}
+                    src={step.image}
+                    alt="Image created for this request"
+                    className="max-h-80 rounded-lg border border-slate-200"
+                  />
+                ))}
               {turn.content && (
                 <p className="whitespace-pre-wrap rounded-2xl rounded-bl-md bg-slate-100 px-4 py-2 text-sm leading-relaxed text-slate-900">
                   {turn.content}
@@ -234,16 +325,24 @@ export function AgentChat({ agentId, agentName }: { agentId: string; agentName: 
                   {turn.error}
                 </p>
               )}
+              {turn.content && !(running && index === turns.length - 1) && (
+                <p className="px-1 text-xs text-slate-500">
+                  <button type="button" className="cursor-pointer underline" onClick={() => copy(index)}>
+                    {copied === index ? "Copied" : "Copy"}
+                  </button>
+                </p>
+              )}
             </div>
           ),
         )}
         <div ref={endRef} />
       </div>
 
-      <form onSubmit={send} className="flex gap-2 border-t border-slate-200 p-3">
+      <form onSubmit={send} className="flex shrink-0 gap-2 border-t border-slate-200 p-3">
         <textarea
-          aria-label={`Message ${agentName}`}
-          className="input min-h-11 flex-1 resize-none"
+          ref={inputRef}
+          aria-label={`Message ${name}`}
+          className="input max-h-40 min-h-11 flex-1 resize-none"
           rows={1}
           placeholder={awaiting ? "Approve or decline above to continue" : "What do you need?"}
           value={input}

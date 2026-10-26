@@ -14,6 +14,7 @@ import {
   type ApiParam,
 } from "@/lib/custom-apis";
 import { getIntegration } from "@/lib/integrations";
+import { listMcpTools, mcpKeyFor, type McpServer } from "@/lib/mcp";
 import {
   MODEL_KINDS,
   PROVIDER_PRESETS,
@@ -254,6 +255,84 @@ export async function disconnectIntegration(formData: FormData) {
   void audit(supabase, { actorId: user.id, type: "integration.disconnected", detail: { id } });
   revalidatePath("/integrations");
   back("/integrations", "ok", "Disconnected.");
+}
+
+// Apps connected over MCP ----------------------------------------------------------
+
+export async function addMcpServer(formData: FormData) {
+  const { supabase, user } = await requireCapability("integrations.manage", "/integrations");
+  const name = text(formData, "name").slice(0, 60);
+  const url = text(formData, "url");
+  const key = text(formData, "key");
+  if (!name) back("/integrations", "error", "Give the app a name.");
+  try {
+    checkApiUrl(url);
+  } catch (error) {
+    return back("/integrations", "error", message(error, "Check the web address."));
+  }
+  if (key && !secretsAvailable()) back("/integrations", "error", SECRETS_SETUP_MESSAGE);
+
+  const { data, error } = await supabase
+    .from("mcp_servers")
+    .insert({ name, url, description: text(formData, "description").slice(0, 300) || null })
+    .select("*")
+    .single();
+  if (error || !data) return back("/integrations", "error", error?.message ?? "Could not add the app.");
+  if (key) await setSecret(mcpKeyFor(data.id), key);
+  void audit(supabase, { actorId: user.id, type: "mcp.added", detail: { name, url } });
+  revalidatePath("/integrations");
+
+  // Check it straight away, so a wrong address or key shows up now rather than in a chat.
+  let outcome: { kind: "ok" | "error"; text: string };
+  try {
+    const tools = await listMcpTools(data as McpServer);
+    outcome = { kind: "ok", text: `${name} is connected with ${tools.length} tool${tools.length === 1 ? "" : "s"}.` };
+  } catch (error) {
+    outcome = { kind: "error", text: `${name} was added but could not be reached: ${message(error, "unknown error")}` };
+  }
+  back("/integrations", outcome.kind, outcome.text);
+}
+
+export async function testMcpServer(formData: FormData) {
+  const { supabase } = await requireCapability("integrations.manage", "/integrations");
+  const { data } = await supabase.from("mcp_servers").select("*").eq("id", text(formData, "id")).maybeSingle();
+  if (!data) return back("/integrations", "error", "That app is no longer connected.");
+  let outcome: { kind: "ok" | "error"; text: string };
+  try {
+    const tools = await listMcpTools(data as McpServer);
+    const names = tools.map((t) => t.label.replace(`${data.name}: `, "")).slice(0, 12).join(", ");
+    outcome = { kind: "ok", text: `${data.name} works. ${tools.length} tools: ${names}${tools.length > 12 ? "…" : ""}` };
+  } catch (error) {
+    outcome = { kind: "error", text: `${data.name}: ${message(error, "The test failed.")}` };
+  }
+  back("/integrations", outcome.kind, outcome.text);
+}
+
+export async function updateMcpServer(formData: FormData) {
+  const { supabase, user } = await requireCapability("integrations.manage", "/integrations");
+  const id = text(formData, "id");
+  const intent = text(formData, "intent");
+
+  if (intent === "delete") {
+    await supabase.from("mcp_servers").delete().eq("id", id);
+    await deleteSecret(mcpKeyFor(id));
+    void audit(supabase, { actorId: user.id, type: "mcp.removed", detail: { id } });
+    revalidatePath("/integrations");
+    return back("/integrations", "ok", "App removed.");
+  }
+  if (intent === "key") {
+    const key = text(formData, "key");
+    if (!key) return back("/integrations", "error", "Paste the new key first.");
+    if (!secretsAvailable()) return back("/integrations", "error", SECRETS_SETUP_MESSAGE);
+    await setSecret(mcpKeyFor(id), key);
+    void audit(supabase, { actorId: user.id, type: "mcp.key.replaced", detail: { id } });
+    return back("/integrations", "ok", "Key saved. Use Test to check it.");
+  }
+  const enabled = intent === "on";
+  await supabase.from("mcp_servers").update({ enabled }).eq("id", id);
+  void audit(supabase, { actorId: user.id, type: "mcp.updated", detail: { id, enabled } });
+  revalidatePath("/integrations");
+  back("/integrations", "ok", enabled ? "App switched on." : "App switched off.");
 }
 
 // Custom APIs -------------------------------------------------------------------

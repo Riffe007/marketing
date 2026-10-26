@@ -5,7 +5,9 @@ import { channelLabel } from "@/lib/channels";
 import { Notice } from "@/components/notice";
 import { ResultsForm } from "@/components/results-form";
 import { StatusBadge } from "@/components/status-badge";
+import { signedUrl } from "@/lib/media";
 import { can } from "@/lib/policy";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { Editor } from "./editor";
 
 const versionDate = new Intl.DateTimeFormat("en-US", {
@@ -23,7 +25,7 @@ export default async function ContentPage({ params, searchParams }: PageProps<"/
 
   const { data: item } = await supabase
     .from("content_items")
-    .select("id, user_id, channel, title, body, status, scheduled_for, topic, review_note, publish_result, campaign_id, campaigns(name), content_metrics(*)")
+    .select("id, user_id, channel, title, body, status, scheduled_for, topic, review_note, publish_result, campaign_id, campaigns(name), content_metrics(*), media_items(storage_path, prompt)")
     .eq("id", id)
     .maybeSingle();
   if (!item) notFound();
@@ -38,6 +40,10 @@ export default async function ContentPage({ params, searchParams }: PageProps<"/
     .limit(30);
   // A one-to-one join comes back as an object, or as a one-item list on older API versions.
   const metrics = (Array.isArray(item.content_metrics) ? item.content_metrics[0] : item.content_metrics) ?? null;
+  // The attached image. Reading the row above already proved this person may see it (row-level
+  // security); the file is stored under its creator, so the link is signed with the service role.
+  const image = item.media_items as unknown as { storage_path: string | null; prompt: string } | null;
+  const imageUrl = image?.storage_path ? await signedUrl(createAdminClient() ?? supabase, image.storage_path) : null;
 
   return (
     <div className="mx-auto max-w-5xl space-y-4">
@@ -56,6 +62,19 @@ export default async function ContentPage({ params, searchParams }: PageProps<"/
         )}
         {item.topic && <p className="mt-1 text-sm text-slate-600">Topic: {item.topic}</p>}
       </div>
+      {imageUrl && (
+        <figure className="card space-y-2">
+          {/* Signed storage addresses are not known to next/image. */}
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={imageUrl} alt={image?.prompt ?? "Image for this piece"} className="max-h-[28rem] rounded-lg" />
+          <figcaption className="flex flex-wrap items-center gap-3 text-xs text-slate-500">
+            <span>Image for this piece</span>
+            <a href={imageUrl} download className="underline">
+              Download
+            </a>
+          </figcaption>
+        </figure>
+      )}
       <Editor
         key={`${item.status}-${item.scheduled_for}`}
         item={item}
