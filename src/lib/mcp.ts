@@ -3,7 +3,8 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { checkApiUrl } from "@/lib/custom-apis";
-import { getSecret } from "@/lib/secrets";
+import { HubOAuthProvider, safeFetch } from "@/lib/mcp-oauth";
+import { getJsonSecret, getSecret } from "@/lib/secrets";
 import type { ToolDef } from "@/lib/tools/types";
 
 export type McpServer = {
@@ -12,22 +13,57 @@ export type McpServer = {
   description: string | null;
   url: string;
   enabled: boolean;
+  auth_type: "key" | "oauth";
+  oauth_scope: string | null;
   created_at: string;
 };
 
 /** Where an MCP server's key is kept in encrypted storage. */
 export const mcpKeyFor = (id: string) => `mcp:${id}`;
+/** Where a client registered with the app by hand (client id and secret) is kept. */
+export const mcpClientKeyFor = (id: string) => `mcp-client:${id}`;
+
+/** The hub's public address, which sign-in servers send people back to. */
+export function hubOrigin() {
+  if (process.env.HUB_URL) return process.env.HUB_URL.replace(/\/+$/, "");
+  const production = process.env.VERCEL_PROJECT_PRODUCTION_URL;
+  return production ? `https://${production}` : "http://localhost:3000";
+}
+
+/** The sign-in for an app that uses OAuth. */
+export async function oauthProviderFor(server: McpServer) {
+  const client = await getJsonSecret(mcpClientKeyFor(server.id));
+  return new HubOAuthProvider(
+    server.id,
+    hubOrigin(),
+    client.client_id ? { client_id: client.client_id, ...(client.client_secret ? { client_secret: client.client_secret } : {}) } : undefined,
+    server.oauth_scope ?? undefined,
+  );
+}
 
 const TIMEOUT_MS = 15000;
 
 /** Opens a session with one server, runs `task`, and always closes it. */
 async function withClient<T>(server: McpServer, task: (client: Client) => Promise<T>): Promise<T> {
   const url = checkApiUrl(server.url);
-  const key = await getSecret(mcpKeyFor(server.id));
-  const transport = new StreamableHTTPClientTransport(url, {
+  let transport: StreamableHTTPClientTransport;
+  if (server.auth_type === "oauth") {
+    const provider = await oauthProviderFor(server);
+    if (!(await provider.signedIn())) {
+      throw new Error(`${server.name} is not signed in. An admin can sign in under Integrations.`);
+    }
     // Redirects could lead the hub's server to an address the URL check never saw.
-    requestInit: { headers: key ? { Authorization: `Bearer ${key}` } : {}, redirect: "error" },
-  });
+    transport = new StreamableHTTPClientTransport(url, {
+      authProvider: provider,
+      fetch: safeFetch,
+      requestInit: { redirect: "error" },
+    });
+  } else {
+    const key = await getSecret(mcpKeyFor(server.id));
+    transport = new StreamableHTTPClientTransport(url, {
+      requestInit: { headers: key ? { Authorization: `Bearer ${key}` } : {}, redirect: "error" },
+    });
+  }
   const client = new Client({ name: "savi-marketing-hub", version: "1.0.0" });
   let timer: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {

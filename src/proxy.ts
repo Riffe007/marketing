@@ -2,7 +2,8 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 
 // /s/* are published websites; /api/cron, /api/metrics and /api/automations each check their own secret key.
-const PUBLIC_PATHS = ["/login", "/auth", "/s", "/api/cron", "/api/metrics", "/api/automations"];
+// The OAuth client document is read by the apps the hub signs in to, so it has no session.
+const PUBLIC_PATHS = ["/login", "/auth", "/s", "/api/cron", "/api/metrics", "/api/automations", "/api/mcp/oauth/client"];
 
 export async function proxy(request: NextRequest) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;

@@ -4,12 +4,14 @@ import { requireProfile } from "@/lib/auth";
 import Link from "next/link";
 import { loadCustomApis } from "@/lib/custom-apis";
 import { INTEGRATIONS } from "@/lib/integrations";
-import { loadMcpServers } from "@/lib/mcp";
+import { hubOrigin, loadMcpServers, oauthProviderFor } from "@/lib/mcp";
+import { OAUTH_CALLBACK_PATH } from "@/lib/mcp-oauth";
 import { SECRETS_SETUP_MESSAGE, getJsonSecret, secretsAvailable } from "@/lib/secrets";
 import {
   addMcpServer,
   disconnectIntegration,
   saveIntegration,
+  startMcpSignIn,
   testIntegration,
   testMcpServer,
   updateMcpServer,
@@ -38,6 +40,13 @@ export default async function IntegrationsPage({ searchParams }: PageProps<"/int
     }
   }
   const [apis, mcpServers] = await Promise.all([loadCustomApis(supabase), loadMcpServers(supabase)]);
+  // Only whether each app is signed in is used; the sign-in itself never leaves the server.
+  const signedIn = new Set<string>();
+  if (isAdmin) {
+    for (const server of mcpServers.filter((m) => m.auth_type === "oauth")) {
+      if (await (await oauthProviderFor(server)).signedIn()) signedIn.add(server.id);
+    }
+  }
 
   return (
     <div className="space-y-6">
@@ -176,11 +185,21 @@ export default async function IntegrationsPage({ searchParams }: PageProps<"/int
                   </span>
                   {server.description && <p className="mt-1 text-sm text-slate-600">{server.description}</p>}
                   {isAdmin && <p className="mt-1 truncate font-mono text-xs text-slate-500">{server.url}</p>}
+                  {isAdmin && server.auth_type === "oauth" && (
+                    <p className={`mt-1 text-xs font-medium ${signedIn.has(server.id) ? "text-emerald-700" : "text-amber-800"}`}>
+                      {signedIn.has(server.id) ? "Signed in" : "Not signed in yet"}
+                    </p>
+                  )}
                 </div>
                 {isAdmin && (
                   <>
                     <form className="flex flex-wrap gap-2">
                       <input type="hidden" name="id" value={server.id} />
+                      {server.auth_type === "oauth" && (
+                        <button className={signedIn.has(server.id) ? "btn-secondary" : "btn"} formAction={startMcpSignIn}>
+                          {signedIn.has(server.id) ? "Sign in again" : "Sign in"}
+                        </button>
+                      )}
                       <button className="btn-secondary" formAction={testMcpServer}>
                         Test
                       </button>
@@ -196,20 +215,22 @@ export default async function IntegrationsPage({ searchParams }: PageProps<"/int
                         Remove
                       </button>
                     </form>
-                    <form action={updateMcpServer} className="flex gap-2">
-                      <input type="hidden" name="id" value={server.id} />
-                      <input
-                        name="key"
-                        type="password"
-                        autoComplete="off"
-                        aria-label={`New key for ${server.name}`}
-                        placeholder="Paste a new key to replace it"
-                        className="input flex-1 font-mono"
-                      />
-                      <button className="btn-secondary" name="intent" value="key">
-                        Save key
-                      </button>
-                    </form>
+                    {server.auth_type === "key" && (
+                      <form action={updateMcpServer} className="flex gap-2">
+                        <input type="hidden" name="id" value={server.id} />
+                        <input
+                          name="key"
+                          type="password"
+                          autoComplete="off"
+                          aria-label={`New key for ${server.name}`}
+                          placeholder="Paste a new key to replace it"
+                          className="input flex-1 font-mono"
+                        />
+                        <button className="btn-secondary" name="intent" value="key">
+                          Save key
+                        </button>
+                      </form>
+                    )}
                   </>
                 )}
               </li>
@@ -232,8 +253,17 @@ export default async function IntegrationsPage({ searchParams }: PageProps<"/int
               <input id="mcp-url" name="url" type="url" className="input font-mono" placeholder="https://…" required />
             </div>
             <div>
+              <label className="label" htmlFor="mcp-auth">
+                How it signs in
+              </label>
+              <select id="mcp-auth" name="auth_type" className="input" defaultValue="oauth">
+                <option value="oauth">Sign in on the app&apos;s page (Canva, Google Drive)</option>
+                <option value="key">With a key or token (Zapier, Make)</option>
+              </select>
+            </div>
+            <div>
               <label className="label" htmlFor="mcp-key">
-                Key or token <span className="font-normal text-slate-400">(if the app gives you one)</span>
+                Key or token <span className="font-normal text-slate-400">(only for key sign-in)</span>
               </label>
               <input id="mcp-key" name="key" type="password" autoComplete="off" className="input font-mono" />
             </div>
@@ -243,6 +273,36 @@ export default async function IntegrationsPage({ searchParams }: PageProps<"/int
               </label>
               <input id="mcp-description" name="description" className="input" placeholder="e.g. Posts to Facebook and Instagram" />
             </div>
+            <details className="sm:col-span-2">
+              <summary className="cursor-pointer text-sm font-medium text-slate-700">
+                Your own sign-in client (needed for Google)
+              </summary>
+              <p className="mt-2 text-sm text-slate-600">
+                Some apps, such as Google, only accept a client you register with them. Create one there
+                with this return address, then enter its details:{" "}
+                <code className="break-all rounded bg-slate-100 px-1">{`${hubOrigin()}${OAUTH_CALLBACK_PATH}`}</code>
+              </p>
+              <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                <div>
+                  <label className="label" htmlFor="mcp-client-id">
+                    Client ID
+                  </label>
+                  <input id="mcp-client-id" name="client_id" autoComplete="off" className="input font-mono" />
+                </div>
+                <div>
+                  <label className="label" htmlFor="mcp-client-secret">
+                    Client secret
+                  </label>
+                  <input id="mcp-client-secret" name="client_secret" type="password" autoComplete="off" className="input font-mono" />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="label" htmlFor="mcp-scope">
+                    Scopes <span className="font-normal text-slate-400">(space-separated, if the app asks for them)</span>
+                  </label>
+                  <input id="mcp-scope" name="scope" autoComplete="off" className="input font-mono" />
+                </div>
+              </div>
+            </details>
             <div className="sm:col-span-2">
               <button className="btn">Connect</button>
             </div>

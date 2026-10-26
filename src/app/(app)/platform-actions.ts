@@ -14,7 +14,9 @@ import {
   type ApiParam,
 } from "@/lib/custom-apis";
 import { getIntegration } from "@/lib/integrations";
-import { listMcpTools, mcpKeyFor, type McpServer } from "@/lib/mcp";
+import { auth as mcpAuth } from "@modelcontextprotocol/sdk/client/auth.js";
+import { listMcpTools, mcpClientKeyFor, mcpKeyFor, oauthProviderFor, type McpServer } from "@/lib/mcp";
+import { mcpOAuthKeyFor, safeFetch } from "@/lib/mcp-oauth";
 import {
   MODEL_KINDS,
   PROVIDER_PRESETS,
@@ -264,23 +266,36 @@ export async function addMcpServer(formData: FormData) {
   const name = text(formData, "name").slice(0, 60);
   const url = text(formData, "url");
   const key = text(formData, "key");
+  const authType = text(formData, "auth_type") === "oauth" ? "oauth" : "key";
+  const clientId = text(formData, "client_id");
+  const clientSecret = text(formData, "client_secret");
   if (!name) back("/integrations", "error", "Give the app a name.");
   try {
     checkApiUrl(url);
   } catch (error) {
     return back("/integrations", "error", message(error, "Check the web address."));
   }
-  if (key && !secretsAvailable()) back("/integrations", "error", SECRETS_SETUP_MESSAGE);
+  if ((key || authType === "oauth") && !secretsAvailable()) back("/integrations", "error", SECRETS_SETUP_MESSAGE);
 
   const { data, error } = await supabase
     .from("mcp_servers")
-    .insert({ name, url, description: text(formData, "description").slice(0, 300) || null })
+    .insert({
+      name,
+      url,
+      description: text(formData, "description").slice(0, 300) || null,
+      auth_type: authType,
+      oauth_scope: authType === "oauth" ? text(formData, "scope").slice(0, 1000) || null : null,
+    })
     .select("*")
     .single();
   if (error || !data) return back("/integrations", "error", error?.message ?? "Could not add the app.");
-  if (key) await setSecret(mcpKeyFor(data.id), key);
-  void audit(supabase, { actorId: user.id, type: "mcp.added", detail: { name, url } });
+  if (authType === "key" && key) await setSecret(mcpKeyFor(data.id), key);
+  if (authType === "oauth" && clientId) {
+    await setSecret(mcpClientKeyFor(data.id), JSON.stringify({ client_id: clientId, client_secret: clientSecret }));
+  }
+  void audit(supabase, { actorId: user.id, type: "mcp.added", detail: { name, url, authType } });
   revalidatePath("/integrations");
+  if (authType === "oauth") return back("/integrations", "ok", `${name} added. Now click "Sign in" on it.`);
 
   // Check it straight away, so a wrong address or key shows up now rather than in a chat.
   let outcome: { kind: "ok" | "error"; text: string };
@@ -291,6 +306,41 @@ export async function addMcpServer(formData: FormData) {
     outcome = { kind: "error", text: `${name} was added but could not be reached: ${message(error, "unknown error")}` };
   }
   back("/integrations", outcome.kind, outcome.text);
+}
+
+/** Starts signing the hub in to an app that uses OAuth; the admin finishes it on the app's own page. */
+export async function startMcpSignIn(formData: FormData) {
+  const { supabase } = await requireCapability("integrations.manage", "/integrations");
+  const { data } = await supabase.from("mcp_servers").select("*").eq("id", text(formData, "id")).maybeSingle();
+  const server = data as McpServer | null;
+  if (!server) return back("/integrations", "error", "That app is no longer connected.");
+  if (!secretsAvailable()) return back("/integrations", "error", SECRETS_SETUP_MESSAGE);
+
+  const provider = await oauthProviderFor(server);
+  // A fresh sign-in replaces the old one.
+  await provider.invalidateCredentials("tokens");
+  // redirect() works by throwing, so it is called only after the try block.
+  let next: string | null = null;
+  let failure: string | null = null;
+  try {
+    const result = await mcpAuth(provider, {
+      serverUrl: server.url,
+      scope: server.oauth_scope ?? undefined,
+      fetchFn: safeFetch,
+    });
+    if (result !== "AUTHORIZED") {
+      if (!provider.authorizationUrl || provider.authorizationUrl.protocol !== "https:") {
+        throw new Error("The app did not give a sign-in page.");
+      }
+      next = provider.authorizationUrl.toString();
+    }
+  } catch (error) {
+    console.error("MCP sign-in could not start", error);
+    failure = `${server.name}: ${message(error, "The sign-in could not start.")}`;
+  }
+  if (failure) back("/integrations", "error", failure);
+  if (next) redirect(next);
+  back("/integrations", "ok", `${server.name} is signed in.`);
 }
 
 export async function testMcpServer(formData: FormData) {
@@ -315,7 +365,7 @@ export async function updateMcpServer(formData: FormData) {
 
   if (intent === "delete") {
     await supabase.from("mcp_servers").delete().eq("id", id);
-    await deleteSecret(mcpKeyFor(id));
+    await Promise.all([deleteSecret(mcpKeyFor(id)), deleteSecret(mcpClientKeyFor(id)), deleteSecret(mcpOAuthKeyFor(id))]);
     void audit(supabase, { actorId: user.id, type: "mcp.removed", detail: { id } });
     revalidatePath("/integrations");
     return back("/integrations", "ok", "App removed.");
