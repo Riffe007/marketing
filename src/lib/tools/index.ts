@@ -29,7 +29,7 @@ export async function loadToolbox(supabase: SupabaseClient): Promise<Toolbox> {
   const groups: ToolGroup[] = [
     { id: null, name: "Built in", ready: true },
     ...INTEGRATIONS.map((i) => ({ id: i.id, name: i.name, ready: connectedIds.includes(i.id) })),
-    ...apis.map((api) => ({ id: apiKeyFor(api.id), name: api.name, ready: api.enabled })),
+    ...apis.map((api) => ({ id: apiKeyFor(api.id), name: api.name, ready: api.enabled && api.status === "approved" })),
     ...mcp.map(({ server, ready }) => ({ id: mcpKeyFor(server.id), name: server.name, ready })),
   ];
 

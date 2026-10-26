@@ -31,6 +31,10 @@ export type CustomApi = {
   auth_type: "none" | "bearer" | "header" | "basic";
   auth_header: string | null;
   enabled: boolean;
+  /** Requests from people who are not admins work only once an approver approves them. */
+  status: "pending" | "approved" | "declined";
+  requested_by: string | null;
+  review_note: string | null;
   custom_api_actions: CustomAction[];
 };
 

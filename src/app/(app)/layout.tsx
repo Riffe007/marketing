@@ -26,8 +26,22 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
         .eq("owner_id", profile.id)
         .eq("status", "draft")
         .not("review_note", "is", null);
-  const [{ count: a }, { count: b }] = await Promise.all([waiting, waitingSites]);
-  const approvals = (a ?? 0) + (b ?? 0);
+  // Connection requests: approvers see those waiting; requesters, their own that were declined.
+  const connections = (table: "mcp_servers" | "custom_apis") =>
+    can(profile, "integrations.approve")
+      ? supabase.from(table).select("id", { count: "exact", head: true }).eq("status", "pending")
+      : supabase
+          .from(table)
+          .select("id", { count: "exact", head: true })
+          .eq("requested_by", profile.id)
+          .eq("status", "declined");
+  const [{ count: a }, { count: b }, { count: c }, { count: d }] = await Promise.all([
+    waiting,
+    waitingSites,
+    connections("mcp_servers"),
+    connections("custom_apis"),
+  ]);
+  const approvals = (a ?? 0) + (b ?? 0) + (c ?? 0) + (d ?? 0);
 
   return (
     <>

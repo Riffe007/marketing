@@ -7,7 +7,8 @@ import { can } from "@/lib/policy";
 
 export default async function NewApiPage({ searchParams }: PageProps<"/integrations/apis/new">) {
   const { profile } = await requireProfile();
-  if (!can(profile, "integrations.manage")) notFound();
+  if (!can(profile, "integrations.request")) notFound();
+  const isAdmin = can(profile, "integrations.manage");
   const { error } = await searchParams;
 
   return (
@@ -16,13 +17,14 @@ export default async function NewApiPage({ searchParams }: PageProps<"/integrati
         ← Back to integrations
       </Link>
       <div>
-        <h1 className="text-2xl font-semibold text-brand">Add an API</h1>
+        <h1 className="text-2xl font-semibold text-brand">{isAdmin ? "Add an API" : "Request an API"}</h1>
         <p className="mt-1 text-sm text-slate-600">
           Step 1 of 2: where the app lives and how to sign in. Next you will describe what it can do.
+          {!isAdmin && " No code needed. It works once an approver approves it."}
         </p>
       </div>
       <Notice error={error} />
-      <ApiConnectionForm />
+      <ApiConnectionForm isAdmin={isAdmin} />
     </div>
   );
 }

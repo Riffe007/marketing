@@ -5,6 +5,7 @@ import { requireProfile } from "@/lib/auth";
 import { channelLabel } from "@/lib/channels";
 import { can } from "@/lib/policy";
 import { reviewContent } from "../campaign-actions";
+import { reviewConnection } from "../platform-actions";
 import { reviewSite } from "../site-actions";
 
 const when = new Intl.DateTimeFormat("en-US", {
@@ -42,12 +43,40 @@ export default async function ApprovalsPage({ searchParams }: PageProps<"/approv
     ? siteQuery.eq("status", "in_review")
     : siteQuery.eq("owner_id", profile.id).or("status.eq.in_review,and(status.eq.draft,review_note.not.is.null)");
 
-  const [{ data: items, error: itemsError }, { data: sites, error: sitesError }] = await Promise.all([
-    contentQuery,
-    siteQuery,
-  ]);
-  const loadError = itemsError?.message ?? sitesError?.message;
-  const empty = !items?.length && !sites?.length;
+  // Requests to connect an app or API: approvers see all that are waiting, requesters their own.
+  let appQuery = supabase
+    .from("mcp_servers")
+    .select("id, name, description, url, auth_type, status, review_note, requested_by, created_at, profiles!mcp_servers_requested_by_fkey(full_name, email)")
+    .order("created_at");
+  appQuery = approver
+    ? appQuery.eq("status", "pending")
+    : appQuery.eq("requested_by", profile.id).in("status", ["pending", "declined"]);
+  let apiQuery = supabase
+    .from("custom_apis")
+    .select("id, name, description, base_url, status, review_note, requested_by, created_at, profiles!custom_apis_requested_by_fkey(full_name, email), custom_api_actions(name, method, path, side_effect)")
+    .order("created_at");
+  apiQuery = approver
+    ? apiQuery.eq("status", "pending")
+    : apiQuery.eq("requested_by", profile.id).in("status", ["pending", "declined"]);
+
+  const [
+    { data: items, error: itemsError },
+    { data: sites, error: sitesError },
+    { data: apps, error: appsError },
+    { data: customApis, error: apisError },
+  ] = await Promise.all([contentQuery, siteQuery, appQuery, apiQuery]);
+  const loadError = itemsError?.message ?? sitesError?.message ?? appsError?.message ?? apisError?.message;
+  const connections = [
+    ...(apps ?? []).map((a) => ({ ...a, kind: "mcp" as const, address: a.url, actions: [] as { name: string; method: string; path: string; side_effect: boolean }[] })),
+    ...(customApis ?? []).map((a) => ({
+      ...a,
+      kind: "api" as const,
+      auth_type: null,
+      address: a.base_url,
+      actions: (a.custom_api_actions ?? []) as { name: string; method: string; path: string; side_effect: boolean }[],
+    })),
+  ];
+  const empty = !items?.length && !sites?.length && !connections.length;
 
   return (
     <div className="space-y-4">
@@ -68,6 +97,71 @@ export default async function ApprovalsPage({ searchParams }: PageProps<"/approv
       )}
 
       <ul className="grid gap-4 xl:grid-cols-2">
+        {connections.map((c) => (
+          <li key={`${c.kind}-${c.id}`} className="card space-y-3">
+            <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
+              <span className="font-medium text-brand">{c.kind === "mcp" ? "App connection" : "API connection"}</span>
+              <span
+                className={`rounded-full px-2 py-0.5 font-medium ${
+                  c.status === "declined" ? "bg-red-100 text-red-800" : "bg-amber-100 text-amber-900"
+                }`}
+              >
+                {c.status === "declined" ? "Declined" : "Waiting for approval"}
+              </span>
+              <span className="ml-auto">{who(c.profiles)}</span>
+            </div>
+            <h2 className="font-semibold text-slate-900">{c.name}</h2>
+            {c.description && <p className="text-sm text-slate-600">{c.description}</p>}
+            <p className="break-all font-mono text-xs text-slate-500">{c.address}</p>
+            {c.kind === "mcp" && (
+              <p className="text-sm text-slate-600">
+                {c.auth_type === "oauth"
+                  ? "Signs in on the app's own page after approval. Its tools then work for everyone."
+                  : "Uses a key the requester saved. Its tools then work for everyone."}{" "}
+                Anything that changes something in the app still asks the advisor first.
+              </p>
+            )}
+            {c.kind === "api" && (
+              <ul className="space-y-1 rounded-md border border-slate-200 bg-slate-50 p-3 text-sm">
+                {c.actions.length === 0 && <li className="text-slate-500">No actions described yet.</li>}
+                {c.actions.map((a) => (
+                  <li key={a.name}>
+                    <span className="font-medium text-slate-900">{a.name}</span>{" "}
+                    <span className="font-mono text-xs text-slate-500">
+                      {a.method} {a.path}
+                    </span>
+                    {a.side_effect && <span className="ml-1 text-xs text-amber-900">· asks first</span>}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {c.status === "declined" && c.review_note && (
+              <p className="rounded bg-amber-50 px-3 py-2 text-sm text-amber-900">Reviewer: {c.review_note}</p>
+            )}
+            <div className="flex flex-wrap items-center gap-2 border-t border-slate-200 pt-3">
+              <Link className="btn-secondary" href={c.kind === "api" && !approver ? `/integrations/apis/${c.id}` : "/integrations"}>
+                Open
+              </Link>
+              {approver && c.status === "pending" && mine(c.requested_by ?? "") && (
+                <span className="text-sm text-slate-600">This is yours, so another approver needs to decide.</span>
+              )}
+              {approver && c.status === "pending" && !mine(c.requested_by ?? "") && (
+                <form action={reviewConnection} className="flex flex-1 flex-wrap items-center gap-2">
+                  <input type="hidden" name="kind" value={c.kind} />
+                  <input type="hidden" name="id" value={c.id} />
+                  <input name="note" className="input min-w-40 flex-1" placeholder="Note if declining" aria-label="Note" />
+                  <button className="btn-secondary" name="decision" value="declined">
+                    Decline
+                  </button>
+                  <button className="btn" name="decision" value="approved">
+                    Approve
+                  </button>
+                </form>
+              )}
+            </div>
+          </li>
+        ))}
+
         {(sites ?? []).map((site) => (
           <li key={site.id} className="card space-y-3">
             <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">

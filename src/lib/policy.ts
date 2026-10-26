@@ -41,6 +41,8 @@ export function hasRole(actor: Actor, minimum: Role) {
 export type Capability =
   | "models.manage"
   | "integrations.manage"
+  | "integrations.request"
+  | "integrations.approve"
   | "knowledge.manage"
   | "content.viewAll"
   | "content.approve"
@@ -63,9 +65,14 @@ export function can(actor: Actor, capability: Capability, resource?: { ownerId?:
       return hasRole(actor, "admin");
     case "content.viewAll":
     case "content.approve":
+    // Connection requests are approved by the same people as content (can_approve() in the database).
+    case "integrations.approve":
       // Mirrors can_approve() in the database, which is what actually enforces it.
       // (The database also stops people approving their own work once a second approver exists.)
       return hasRole(actor, "manager");
+    case "integrations.request":
+      // Anyone can ask for an app or API to be connected; it does nothing until approved.
+      return hasRole(actor, "advisor");
     case "benchmarks.edit":
       // Industry averages move over time, so the whole team keeps them current. Changes are recorded.
       return hasRole(actor, "advisor");

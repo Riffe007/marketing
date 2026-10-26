@@ -4,7 +4,7 @@ import { randomBytes } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { AGENT_EMOJIS, ICON_COLORS } from "@/lib/apps";
-import { requireProfile } from "@/lib/auth";
+import { requireProfile, type Profile } from "@/lib/auth";
 import {
   AUTH_TYPES,
   METHODS,
@@ -259,10 +259,35 @@ export async function disconnectIntegration(formData: FormData) {
   back("/integrations", "ok", "Disconnected.");
 }
 
+// Connections: anyone may request one; it works once an approver approves it ----------
+
+type Connection = { requested_by: string | null; status: string };
+
+/** Admins change any connection; others only their own request, until it is approved. */
+function mayEdit(profile: Profile, userId: string, row: Connection | null) {
+  if (!row) return false;
+  return can(profile, "integrations.manage") || (row.requested_by === userId && row.status !== "approved");
+}
+
+/** Approvers decide on requests. The database refuses anyone else, and own requests while someone else could decide. */
+export async function reviewConnection(formData: FormData) {
+  const { supabase, user } = await requireCapability("integrations.approve", "/approvals");
+  const kind = text(formData, "kind") === "api" ? "api" : "mcp";
+  const id = text(formData, "id");
+  const decision = text(formData, "decision") === "approved" ? "approved" : "declined";
+  const note = text(formData, "note").slice(0, 1000);
+  const { error } = await supabase.rpc("review_integration", { kind, target: id, decision, note });
+  if (error) back("/approvals", "error", error.message);
+  void audit(supabase, { actorId: user.id, type: `connection.${decision}`, detail: { kind, id, note } });
+  revalidatePath("/", "layout");
+  back("/approvals", "ok", decision === "approved" ? "Approved. It is now available to Chat and agents." : "Declined with your note.");
+}
+
 // Apps connected over MCP ----------------------------------------------------------
 
 export async function addMcpServer(formData: FormData) {
-  const { supabase, user } = await requireCapability("integrations.manage", "/integrations");
+  const { supabase, user, profile } = await requireCapability("integrations.request", "/integrations");
+  const isAdmin = can(profile, "integrations.manage");
   const name = text(formData, "name").slice(0, 60);
   const url = text(formData, "url");
   const key = text(formData, "key");
@@ -285,6 +310,10 @@ export async function addMcpServer(formData: FormData) {
       description: text(formData, "description").slice(0, 300) || null,
       auth_type: authType,
       oauth_scope: authType === "oauth" ? text(formData, "scope").slice(0, 1000) || null : null,
+      // An admin's connection works straight away; anyone else's is a request for an approver.
+      ...(isAdmin
+        ? { status: "approved", reviewed_by: user.id, reviewed_at: new Date().toISOString() }
+        : { status: "pending", enabled: false }),
     })
     .select("*")
     .single();
@@ -293,8 +322,11 @@ export async function addMcpServer(formData: FormData) {
   if (authType === "oauth" && clientId) {
     await setSecret(mcpClientKeyFor(data.id), JSON.stringify({ client_id: clientId, client_secret: clientSecret }));
   }
-  void audit(supabase, { actorId: user.id, type: "mcp.added", detail: { name, url, authType } });
-  revalidatePath("/integrations");
+  void audit(supabase, { actorId: user.id, type: isAdmin ? "mcp.added" : "mcp.requested", detail: { name, url, authType } });
+  revalidatePath("/", "layout");
+  if (!isAdmin) {
+    return back("/integrations", "ok", `${name} was sent for approval. It works once an approver approves it.`);
+  }
   if (authType === "oauth") return back("/integrations", "ok", `${name} added. Now click "Sign in" on it.`);
 
   // Check it straight away, so a wrong address or key shows up now rather than in a chat.
@@ -310,10 +342,15 @@ export async function addMcpServer(formData: FormData) {
 
 /** Starts signing the hub in to an app that uses OAuth; the admin finishes it on the app's own page. */
 export async function startMcpSignIn(formData: FormData) {
-  const { supabase } = await requireCapability("integrations.manage", "/integrations");
+  const { supabase, user, profile } = await requireCapability("integrations.request", "/integrations");
   const { data } = await supabase.from("mcp_servers").select("*").eq("id", text(formData, "id")).maybeSingle();
   const server = data as McpServer | null;
   if (!server) return back("/integrations", "error", "That app is no longer connected.");
+  if (server.status !== "approved") return back("/integrations", "error", "An approver must approve this app first.");
+  // The sign-in is used by everyone, so it is done by an approver or the person who asked for the app.
+  if (!can(profile, "integrations.approve") && server.requested_by !== user.id) {
+    return back("/integrations", "error", "Ask an approver or the person who requested this app to sign in.");
+  }
   if (!secretsAvailable()) return back("/integrations", "error", SECRETS_SETUP_MESSAGE);
 
   const provider = await oauthProviderFor(server);
@@ -344,9 +381,13 @@ export async function startMcpSignIn(formData: FormData) {
 }
 
 export async function testMcpServer(formData: FormData) {
-  const { supabase } = await requireCapability("integrations.manage", "/integrations");
+  const { supabase, user, profile } = await requireCapability("integrations.request", "/integrations");
   const { data } = await supabase.from("mcp_servers").select("*").eq("id", text(formData, "id")).maybeSingle();
   if (!data) return back("/integrations", "error", "That app is no longer connected.");
+  // Approvers test a request before deciding; requesters test their own.
+  if (!can(profile, "integrations.approve") && data.requested_by !== user.id) {
+    return back("/integrations", "error", "You can only test apps you asked for.");
+  }
   let outcome: { kind: "ok" | "error"; text: string };
   try {
     const tools = await listMcpTools(data as McpServer);
@@ -359,9 +400,13 @@ export async function testMcpServer(formData: FormData) {
 }
 
 export async function updateMcpServer(formData: FormData) {
-  const { supabase, user } = await requireCapability("integrations.manage", "/integrations");
+  const { supabase, user, profile } = await requireCapability("integrations.request", "/integrations");
   const id = text(formData, "id");
   const intent = text(formData, "intent");
+  const { data: row } = await supabase.from("mcp_servers").select("requested_by, status").eq("id", id).maybeSingle();
+  // Requesters may withdraw or re-key their own request; switching approved apps on and off is for admins.
+  const allowed = intent === "on" || intent === "off" ? can(profile, "integrations.manage") : mayEdit(profile, user.id, row);
+  if (!allowed) return back("/integrations", "error", "Only an admin can change an approved app.");
 
   if (intent === "delete") {
     await supabase.from("mcp_servers").delete().eq("id", id);
@@ -375,6 +420,10 @@ export async function updateMcpServer(formData: FormData) {
     if (!key) return back("/integrations", "error", "Paste the new key first.");
     if (!secretsAvailable()) return back("/integrations", "error", SECRETS_SETUP_MESSAGE);
     await setSecret(mcpKeyFor(id), key);
+    // A new key on a declined request sends it back for approval.
+    if (row?.status === "declined" && !can(profile, "integrations.manage")) {
+      await supabase.from("mcp_servers").update({ status: "pending", reviewed_by: null, reviewed_at: null }).eq("id", id);
+    }
     void audit(supabase, { actorId: user.id, type: "mcp.key.replaced", detail: { id } });
     return back("/integrations", "ok", "Key saved. Use Test to check it.");
   }
@@ -390,7 +439,12 @@ export async function updateMcpServer(formData: FormData) {
 export async function saveCustomApi(formData: FormData) {
   const id = text(formData, "id");
   const formPath = id ? `/integrations/apis/${id}` : "/integrations/apis/new";
-  const { supabase, user } = await requireCapability("integrations.manage", formPath);
+  const { supabase, user, profile } = await requireCapability("integrations.request", formPath);
+  const isAdmin = can(profile, "integrations.manage");
+  if (id) {
+    const { data: existing } = await supabase.from("custom_apis").select("requested_by, status").eq("id", id).maybeSingle();
+    if (!mayEdit(profile, user.id, existing)) back(formPath, "error", "Only an admin can change an approved connection.");
+  }
 
   const name = text(formData, "name").slice(0, 60);
   const baseUrl = text(formData, "base_url");
@@ -405,13 +459,20 @@ export async function saveCustomApi(formData: FormData) {
   }
   if (secret && !secretsAvailable()) back(formPath, "error", SECRETS_SETUP_MESSAGE);
 
+  // An admin's connection works straight away; anyone else's is a request for an approver,
+  // and changing a request sends it back for approval.
+  const review: { enabled: boolean; status?: string; reviewed_by?: string | null; reviewed_at?: string | null } = isAdmin
+    ? id
+      ? { enabled: formData.get("enabled") === "on" }
+      : { enabled: true, status: "approved", reviewed_by: user.id, reviewed_at: new Date().toISOString() }
+    : { enabled: false, status: "pending", reviewed_by: null, reviewed_at: null };
   const values = {
     name,
     description: text(formData, "description").slice(0, 300) || null,
     base_url: baseUrl,
     auth_type: authType,
     auth_header: authType === "header" ? text(formData, "auth_header") || "X-API-Key" : null,
-    enabled: id ? formData.get("enabled") === "on" : true,
+    ...review,
   };
 
   let apiId = id;
@@ -425,14 +486,19 @@ export async function saveCustomApi(formData: FormData) {
   }
   if (secret) await setSecret(apiKeyFor(apiId), secret);
 
-  void audit(supabase, { actorId: user.id, type: id ? "api.updated" : "api.added", detail: { name } });
-  revalidatePath("/integrations");
-  back(`/integrations/apis/${apiId}`, "ok", id ? "Connection saved." : "Connection added. Now add what it can do.");
+  void audit(supabase, { actorId: user.id, type: id ? "api.updated" : isAdmin ? "api.added" : "api.requested", detail: { name } });
+  revalidatePath("/", "layout");
+  const done = isAdmin
+    ? id ? "Connection saved." : "Connection added. Now add what it can do."
+    : "Saved and sent for approval. Add what it can do; approvers see the request on the Approvals screen.";
+  back(`/integrations/apis/${apiId}`, "ok", done);
 }
 
 export async function deleteCustomApi(formData: FormData) {
-  const { supabase, user } = await requireCapability("integrations.manage", "/integrations");
+  const { supabase, user, profile } = await requireCapability("integrations.request", "/integrations");
   const id = text(formData, "id");
+  const { data: row } = await supabase.from("custom_apis").select("requested_by, status").eq("id", id).maybeSingle();
+  if (!mayEdit(profile, user.id, row)) return back("/integrations", "error", "Only an admin can remove an approved connection.");
   await supabase.from("custom_apis").delete().eq("id", id);
   await deleteSecret(apiKeyFor(id));
   void audit(supabase, { actorId: user.id, type: "api.removed", detail: { id } });
@@ -446,10 +512,12 @@ const slug = (value: string) =>
 export async function addApiAction(formData: FormData) {
   const apiId = text(formData, "api_id");
   const formPath = `/integrations/apis/${apiId}`;
-  const { supabase } = await requireCapability("integrations.manage", formPath);
+  const { supabase, user, profile } = await requireCapability("integrations.request", formPath);
+  const isAdmin = can(profile, "integrations.manage");
 
-  const { data: api } = await supabase.from("custom_apis").select("name").eq("id", apiId).maybeSingle();
+  const { data: api } = await supabase.from("custom_apis").select("name, requested_by, status").eq("id", apiId).maybeSingle();
   if (!api) return back("/integrations", "error", "That connection no longer exists.");
+  if (!mayEdit(profile, user.id, api)) back(formPath, "error", "Only an admin can change an approved connection.");
 
   const name = text(formData, "name").slice(0, 60);
   const description = text(formData, "description").slice(0, 500);
@@ -492,10 +560,15 @@ export async function addApiAction(formData: FormData) {
     method,
     path,
     params,
-    // Reading is safe; anything that changes data asks first unless the admin says otherwise.
-    side_effect: method === "GET" ? formData.get("side_effect") === "on" : formData.get("no_approval") !== "on",
+    // Reading is safe; anything that changes data asks first. Only an admin may say otherwise.
+    side_effect:
+      method === "GET" ? formData.get("side_effect") === "on" : !isAdmin || formData.get("no_approval") !== "on",
   });
   if (error) back(formPath, "error", error.message);
+  // Changing a declined request sends it back for approval.
+  if (!isAdmin && api.status === "declined") {
+    await supabase.from("custom_apis").update({ status: "pending", reviewed_by: null, reviewed_at: null }).eq("id", apiId);
+  }
 
   revalidatePath("/integrations");
   back(formPath, "ok", `"${name}" added. Agents can now be given it.`);
@@ -503,7 +576,9 @@ export async function addApiAction(formData: FormData) {
 
 export async function deleteApiAction(formData: FormData) {
   const apiId = text(formData, "api_id");
-  const { supabase } = await requireCapability("integrations.manage", `/integrations/apis/${apiId}`);
+  const { supabase, user, profile } = await requireCapability("integrations.request", `/integrations/apis/${apiId}`);
+  const { data: api } = await supabase.from("custom_apis").select("requested_by, status").eq("id", apiId).maybeSingle();
+  if (!mayEdit(profile, user.id, api)) back(`/integrations/apis/${apiId}`, "error", "Only an admin can change an approved connection.");
   await supabase.from("custom_api_actions").delete().eq("id", text(formData, "id"));
   revalidatePath("/integrations");
   back(`/integrations/apis/${apiId}`, "ok", "Action removed.");

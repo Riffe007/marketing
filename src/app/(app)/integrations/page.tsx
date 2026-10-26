@@ -22,6 +22,8 @@ export default async function IntegrationsPage({ searchParams }: PageProps<"/int
   const { supabase, profile } = await requireProfile();
   const { ok, error } = await searchParams;
   const isAdmin = can(profile, "integrations.manage");
+  const canApprove = can(profile, "integrations.approve");
+  const canRequest = can(profile, "integrations.request");
 
   // Admins can read saved settings; advisors only learn which apps are connected.
   const { data: rows } = isAdmin
@@ -39,11 +41,17 @@ export default async function IntegrationsPage({ searchParams }: PageProps<"/int
       savedSecrets.set(integration.id, new Set(Object.keys(secrets)));
     }
   }
-  const [apis, mcpServers] = await Promise.all([loadCustomApis(supabase), loadMcpServers(supabase)]);
+  // Everyone sees what is connected; requests only their own, and approvers all of them.
+  const visible = <T extends { status: string; requested_by: string | null }>(rows: T[]) =>
+    rows.filter((r) => r.status === "approved" || canApprove || r.requested_by === profile.id);
+  const [allApis, allServers] = await Promise.all([loadCustomApis(supabase), loadMcpServers(supabase)]);
+  const apis = visible(allApis);
+  const mcpServers = visible(allServers);
+  const mine = (row: { requested_by: string | null; status: string }) => row.requested_by === profile.id && row.status !== "approved";
   // Only whether each app is signed in is used; the sign-in itself never leaves the server.
   const signedIn = new Set<string>();
-  if (isAdmin) {
-    for (const server of mcpServers.filter((m) => m.auth_type === "oauth")) {
+  if (canApprove || mcpServers.some((m) => m.requested_by === profile.id)) {
+    for (const server of mcpServers.filter((m) => m.auth_type === "oauth" && m.status === "approved")) {
       if (await (await oauthProviderFor(server)).signedIn()) signedIn.add(server.id);
     }
   }
@@ -163,83 +171,99 @@ export default async function IntegrationsPage({ searchParams }: PageProps<"/int
         <div>
           <h2 className="text-lg font-semibold text-brand">Apps for the assistant (MCP)</h2>
           <p className="mt-1 max-w-2xl text-sm text-slate-600">
-            Connect other apps that offer an MCP server, such as Zapier, Make or Canva. Their tools
-            become available in Chat and to agents. Anything that changes something in those apps
-            waits for the advisor&apos;s approval first.
+            Connect other apps that offer an MCP server, such as Zapier, Make, Canva or Google Drive. Their
+            tools become available in Chat and to agents once approved. Anything that changes something in
+            those apps waits for the advisor&apos;s approval first.
           </p>
         </div>
         {mcpServers.length > 0 && (
           <ul className="grid gap-4 lg:grid-cols-2">
-            {mcpServers.map((server) => (
-              <li key={server.id} className="card space-y-3">
-                <div>
-                  <span className="flex items-center gap-2">
-                    <span className="font-semibold text-brand">{server.name}</span>
-                    <span
-                      className={`rounded-full px-2 py-0.5 text-xs font-medium ${
-                        server.enabled ? "bg-emerald-100 text-emerald-800" : "bg-slate-100 text-slate-600"
-                      }`}
-                    >
-                      {server.enabled ? "On" : "Off"}
+            {mcpServers.map((server) => {
+              const approved = server.status === "approved";
+              const canSignIn = approved && server.auth_type === "oauth" && (canApprove || server.requested_by === profile.id);
+              const canTest = canApprove || server.requested_by === profile.id;
+              const ownRequest = mine(server);
+              return (
+                <li key={server.id} className="card space-y-3">
+                  <div>
+                    <span className="flex flex-wrap items-center gap-2">
+                      <span className="font-semibold text-brand">{server.name}</span>
+                      <ConnectionStatus status={server.status} enabled={server.enabled} />
                     </span>
-                  </span>
-                  {server.description && <p className="mt-1 text-sm text-slate-600">{server.description}</p>}
-                  {isAdmin && <p className="mt-1 truncate font-mono text-xs text-slate-500">{server.url}</p>}
-                  {isAdmin && server.auth_type === "oauth" && (
-                    <p className={`mt-1 text-xs font-medium ${signedIn.has(server.id) ? "text-emerald-700" : "text-amber-800"}`}>
-                      {signedIn.has(server.id) ? "Signed in" : "Not signed in yet"}
-                    </p>
-                  )}
-                </div>
-                {isAdmin && (
-                  <>
+                    {server.description && <p className="mt-1 text-sm text-slate-600">{server.description}</p>}
+                    {(canApprove || ownRequest) && (
+                      <p className="mt-1 truncate font-mono text-xs text-slate-500">{server.url}</p>
+                    )}
+                    {server.status === "declined" && server.review_note && (
+                      <p className="mt-1 text-sm text-slate-700">Approver&apos;s note: {server.review_note}</p>
+                    )}
+                    {canSignIn && (
+                      <p className={`mt-1 text-xs font-medium ${signedIn.has(server.id) ? "text-emerald-700" : "text-amber-800"}`}>
+                        {signedIn.has(server.id) ? "Signed in" : "Not signed in yet"}
+                      </p>
+                    )}
+                  </div>
+                  {(isAdmin || canSignIn || canTest || ownRequest) && (
                     <form className="flex flex-wrap gap-2">
                       <input type="hidden" name="id" value={server.id} />
-                      {server.auth_type === "oauth" && (
+                      {canSignIn && (
                         <button className={signedIn.has(server.id) ? "btn-secondary" : "btn"} formAction={startMcpSignIn}>
                           {signedIn.has(server.id) ? "Sign in again" : "Sign in"}
                         </button>
                       )}
-                      <button className="btn-secondary" formAction={testMcpServer}>
-                        Test
-                      </button>
-                      <button
-                        className="btn-secondary"
-                        formAction={updateMcpServer}
-                        name="intent"
-                        value={server.enabled ? "off" : "on"}
-                      >
-                        {server.enabled ? "Switch off" : "Switch on"}
-                      </button>
-                      <button className="btn-danger ml-auto" formAction={updateMcpServer} name="intent" value="delete">
-                        Remove
+                      {canTest && (server.auth_type === "key" || signedIn.has(server.id)) && (
+                        <button className="btn-secondary" formAction={testMcpServer}>
+                          Test
+                        </button>
+                      )}
+                      {isAdmin && approved && (
+                        <button
+                          className="btn-secondary"
+                          formAction={updateMcpServer}
+                          name="intent"
+                          value={server.enabled ? "off" : "on"}
+                        >
+                          {server.enabled ? "Switch off" : "Switch on"}
+                        </button>
+                      )}
+                      {(isAdmin || ownRequest) && (
+                        <button className="btn-danger ml-auto" formAction={updateMcpServer} name="intent" value="delete">
+                          {isAdmin ? "Remove" : "Withdraw"}
+                        </button>
+                      )}
+                    </form>
+                  )}
+                  {(isAdmin || ownRequest) && server.auth_type === "key" && (
+                    <form action={updateMcpServer} className="flex gap-2">
+                      <input type="hidden" name="id" value={server.id} />
+                      <input
+                        name="key"
+                        type="password"
+                        autoComplete="off"
+                        aria-label={`New key for ${server.name}`}
+                        placeholder="Paste a new key to replace it"
+                        className="input flex-1 font-mono"
+                      />
+                      <button className="btn-secondary" name="intent" value="key">
+                        Save key
                       </button>
                     </form>
-                    {server.auth_type === "key" && (
-                      <form action={updateMcpServer} className="flex gap-2">
-                        <input type="hidden" name="id" value={server.id} />
-                        <input
-                          name="key"
-                          type="password"
-                          autoComplete="off"
-                          aria-label={`New key for ${server.name}`}
-                          placeholder="Paste a new key to replace it"
-                          className="input flex-1 font-mono"
-                        />
-                        <button className="btn-secondary" name="intent" value="key">
-                          Save key
-                        </button>
-                      </form>
-                    )}
-                  </>
-                )}
-              </li>
-            ))}
+                  )}
+                </li>
+              );
+            })}
           </ul>
         )}
-        {isAdmin ? (
+        {canRequest ? (
           <form action={addMcpServer} className="card grid gap-3 sm:grid-cols-2">
-            <h3 className="font-semibold text-brand sm:col-span-2">Connect an app</h3>
+            <div className="sm:col-span-2">
+              <h3 className="font-semibold text-brand">{isAdmin ? "Connect an app" : "Request an app"}</h3>
+              {!isAdmin && (
+                <p className="mt-1 text-sm text-slate-600">
+                  No code needed. Your request goes to the approvers, and the app works once one of them approves it.
+                </p>
+              )}
+            </div>
             <div>
               <label className="label" htmlFor="mcp-name">
                 Name
@@ -304,7 +328,7 @@ export default async function IntegrationsPage({ searchParams }: PageProps<"/int
               </div>
             </details>
             <div className="sm:col-span-2">
-              <button className="btn">Connect</button>
+              <button className="btn">{isAdmin ? "Connect" : "Send for approval"}</button>
             </div>
           </form>
         ) : (
@@ -323,9 +347,9 @@ export default async function IntegrationsPage({ searchParams }: PageProps<"/int
               what it can do. Each action becomes a tool for agents. No code needed.
             </p>
           </div>
-          {isAdmin && (
+          {canRequest && (
             <Link className="btn" href="/integrations/apis/new">
-              Add an API
+              {isAdmin ? "Add an API" : "Request an API"}
             </Link>
           )}
         </div>
@@ -340,13 +364,7 @@ export default async function IntegrationsPage({ searchParams }: PageProps<"/int
                 <>
                   <span className="flex items-center gap-2">
                     <span className="font-semibold text-brand">{api.name}</span>
-                    <span
-                      className={`rounded-full px-2 py-0.5 text-xs font-medium ${
-                        api.enabled ? "bg-emerald-100 text-emerald-800" : "bg-slate-100 text-slate-600"
-                      }`}
-                    >
-                      {api.enabled ? "On" : "Off"}
-                    </span>
+                    <ConnectionStatus status={api.status} enabled={api.enabled} />
                   </span>
                   {api.description && <span className="mt-1 block text-sm text-slate-600">{api.description}</span>}
                   <span className="mt-2 flex flex-wrap gap-1.5">
@@ -363,7 +381,7 @@ export default async function IntegrationsPage({ searchParams }: PageProps<"/int
               );
               return (
                 <li key={api.id}>
-                  {isAdmin ? (
+                  {isAdmin || mine(api) ? (
                     <Link href={`/integrations/apis/${api.id}`} className="card block transition-shadow hover:shadow-md">
                       {body}
                     </Link>
@@ -378,4 +396,17 @@ export default async function IntegrationsPage({ searchParams }: PageProps<"/int
       </section>
     </div>
   );
+}
+
+/** On or off once approved; otherwise where the request stands. */
+function ConnectionStatus({ status, enabled }: { status: string; enabled: boolean }) {
+  const [label, style] =
+    status === "pending"
+      ? ["Waiting for approval", "bg-amber-100 text-amber-900"]
+      : status === "declined"
+        ? ["Declined", "bg-red-100 text-red-800"]
+        : enabled
+          ? ["On", "bg-emerald-100 text-emerald-800"]
+          : ["Off", "bg-slate-100 text-slate-600"];
+  return <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${style}`}>{label}</span>;
 }

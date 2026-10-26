@@ -2,7 +2,16 @@ import { saveCustomApi } from "@/app/(app)/platform-actions";
 import { AUTH_TYPES, type CustomApi } from "@/lib/custom-apis";
 
 /** The address and sign-in details of an API connection. */
-export function ApiConnectionForm({ api, hasSecret }: { api?: CustomApi; hasSecret?: boolean }) {
+export function ApiConnectionForm({
+  api,
+  hasSecret,
+  isAdmin = true,
+}: {
+  api?: CustomApi;
+  hasSecret?: boolean;
+  /** Only admins switch a connection on and off; anyone else's changes go back for approval. */
+  isAdmin?: boolean;
+}) {
   return (
     <form action={saveCustomApi} className="card space-y-4">
       {api && <input type="hidden" name="id" value={api.id} />}
@@ -89,13 +98,13 @@ export function ApiConnectionForm({ api, hasSecret }: { api?: CustomApi; hasSecr
         </div>
       </div>
       <p className="hint">The key is stored encrypted and is never shown again or sent to the AI model.</p>
-      {api && (
+      {api && isAdmin && (
         <label className="flex items-center gap-2 text-sm text-slate-700">
           <input type="checkbox" name="enabled" defaultChecked={api.enabled} className="accent-brand" />
           Turned on (agents can use it)
         </label>
       )}
-      <button className="btn">{api ? "Save connection" : "Add connection"}</button>
+      <button className="btn">{api ? "Save connection" : isAdmin ? "Add connection" : "Save and send for approval"}</button>
     </form>
   );
 }

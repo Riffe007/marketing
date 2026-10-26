@@ -15,6 +15,10 @@ export type McpServer = {
   enabled: boolean;
   auth_type: "key" | "oauth";
   oauth_scope: string | null;
+  /** Requests from people who are not admins work only once an approver approves them. */
+  status: "pending" | "approved" | "declined";
+  requested_by: string | null;
+  review_note: string | null;
   created_at: string;
 };
 
@@ -122,7 +126,7 @@ export async function listMcpTools(server: McpServer): Promise<ToolDef[]> {
 export async function loadMcpTools(servers: McpServer[]) {
   return Promise.all(
     servers.map(async (server) => {
-      if (!server.enabled) return { server, tools: [] as ToolDef[], ready: false };
+      if (!server.enabled || server.status !== "approved") return { server, tools: [] as ToolDef[], ready: false };
       try {
         return { server, tools: await listMcpTools(server), ready: true };
       } catch (error) {

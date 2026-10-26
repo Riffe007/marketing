@@ -11,7 +11,6 @@ export async function GET(request: NextRequest) {
     NextResponse.redirect(`${hubOrigin()}/integrations?${kind}=${encodeURIComponent(message)}`);
 
   const { supabase, user, profile } = await requireProfile();
-  if (!can(profile, "integrations.manage")) return back("error", "Only an admin can connect apps.");
 
   const params = request.nextUrl.searchParams;
   const state = params.get("state") ?? "";
@@ -21,6 +20,10 @@ export async function GET(request: NextRequest) {
   const { data } = await supabase.from("mcp_servers").select("*").eq("id", serverId).maybeSingle();
   const server = data as McpServer | null;
   if (!server) return back("error", "That app is no longer connected.");
+  // The same people who may start the sign-in (an approver, or whoever asked for the app) finish it.
+  if (server.status !== "approved" || (!can(profile, "integrations.approve") && server.requested_by !== user.id)) {
+    return back("error", "You cannot sign in to this app.");
+  }
   if (params.get("error")) {
     return back("error", `${server.name}: ${params.get("error_description") ?? params.get("error")}`);
   }

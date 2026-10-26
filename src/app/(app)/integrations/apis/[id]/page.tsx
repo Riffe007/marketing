@@ -12,10 +12,11 @@ export default async function ApiPage({ params, searchParams }: PageProps<"/inte
   const { id } = await params;
   const { ok, error } = await searchParams;
   const { supabase, profile } = await requireProfile();
-  if (!can(profile, "integrations.manage")) notFound();
+  const isAdmin = can(profile, "integrations.manage");
 
   const api = (await loadCustomApis(supabase)).find((a) => a.id === id);
-  if (!api) notFound();
+  // Admins manage every connection; others only their own request until it is approved.
+  if (!api || !(isAdmin || (api.requested_by === profile.id && api.status !== "approved"))) notFound();
   const hasSecret = (await savedSecretNames(apiKeyFor(id))).has(apiKeyFor(id));
 
   return (
@@ -24,9 +25,16 @@ export default async function ApiPage({ params, searchParams }: PageProps<"/inte
         ← Back to integrations
       </Link>
       <h1 className="text-2xl font-semibold text-brand">{api.name}</h1>
+      {api.status !== "approved" && (
+        <p className="rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          {api.status === "pending"
+            ? "Waiting for approval. Approvers see this request on the Approvals screen, and it works once one of them approves it."
+            : `Declined${api.review_note ? `: ${api.review_note}` : "."} Change it and save to send it for approval again.`}
+        </p>
+      )}
       <Notice ok={ok} error={error} />
 
-      <ApiConnectionForm api={api} hasSecret={hasSecret} />
+      <ApiConnectionForm api={api} hasSecret={hasSecret} isAdmin={isAdmin} />
 
       <section className="card space-y-4">
         <div>
@@ -163,10 +171,12 @@ export default async function ApiPage({ params, searchParams }: PageProps<"/inte
             <input type="checkbox" name="side_effect" className="accent-brand" />
             This is a GET, but still ask for approval
           </label>
-          <label className="flex items-center gap-2">
-            <input type="checkbox" name="no_approval" className="accent-brand" />
-            This is not a GET, but it only reads data, so do not ask
-          </label>
+          {isAdmin && (
+            <label className="flex items-center gap-2">
+              <input type="checkbox" name="no_approval" className="accent-brand" />
+              This is not a GET, but it only reads data, so do not ask
+            </label>
+          )}
         </fieldset>
 
         <button className="btn">Add action</button>
@@ -174,7 +184,7 @@ export default async function ApiPage({ params, searchParams }: PageProps<"/inte
 
       <form action={deleteCustomApi} className="border-t border-slate-200 pt-4">
         <input type="hidden" name="id" value={api.id} />
-        <button className="btn-danger">Remove this connection</button>
+        <button className="btn-danger">{isAdmin ? "Remove this connection" : "Withdraw this request"}</button>
       </form>
     </div>
   );
