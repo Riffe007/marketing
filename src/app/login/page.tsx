@@ -1,9 +1,12 @@
 import Link from "next/link";
-import { signIn, signUp } from "./actions";
+import { requestPasswordReset, signIn, signUp } from "./actions";
 
 export default async function LoginPage({ searchParams }: PageProps<"/login">) {
-  const { error, message, mode } = await searchParams;
+  const { error, message, mode, invite, email } = await searchParams;
   const creating = mode === "signup";
+  const resetting = mode === "reset";
+  const inviteToken = typeof invite === "string" ? invite : "";
+  const invitedEmail = typeof email === "string" ? email : "";
 
   return (
     <main className="flex flex-1 items-center justify-center px-4 py-12">
@@ -22,58 +25,100 @@ export default async function LoginPage({ searchParams }: PageProps<"/login">) {
           </div>
           <h1 className="text-2xl font-semibold text-brand">Marketing Hub</h1>
           <p className="mt-2 text-sm text-slate-600">
-            {creating ? "Create your account. You need an invitation from a SAVI admin." : "Sign in to your account."}
+            {creating
+              ? "Create your account with the email you were invited with."
+              : resetting
+                ? "Enter your email and we will send you a link to choose a new password."
+                : "Sign in to your account."}
           </p>
         </div>
 
         {/* One action per screen, so pressing Enter always does what the button says. */}
-        <form action={creating ? signUp : signIn} className="card space-y-4">
-          {typeof error === "string" && (
-            <p role="alert" className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">
-              {error}
+        {creating && !inviteToken ? (
+          <div className="card space-y-3 text-sm text-slate-700">
+            {typeof error === "string" && (
+              <p role="alert" className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">
+                {error}
+              </p>
+            )}
+            <p>
+              To create an account, open the link in your invitation email. Each invitation has its own private link.
             </p>
-          )}
-          {typeof message === "string" && (
-            <p className="rounded-md bg-emerald-50 px-3 py-2 text-sm text-emerald-800">{message}</p>
-          )}
-          <div>
-            <label className="label" htmlFor="email">
-              Email
-            </label>
-            <input className="input" id="email" name="email" type="email" autoComplete="email" required />
+            <p>No email? Ask a SAVI admin to resend your invitation.</p>
           </div>
-          <div>
-            <label className="label" htmlFor="password">
-              Password
-            </label>
-            <input
-              className="input"
-              id="password"
-              name="password"
-              type="password"
-              autoComplete={creating ? "new-password" : "current-password"}
-              minLength={8}
-              required
-            />
-            {creating && <p className="hint">At least 8 characters.</p>}
-          </div>
-          <button className="btn w-full">{creating ? "Create account" : "Sign in"}</button>
-        </form>
+        ) : (
+          <form action={creating ? signUp : resetting ? requestPasswordReset : signIn} className="card space-y-4">
+            {inviteToken && <input type="hidden" name="invite" value={inviteToken} />}
+            {typeof error === "string" && (
+              <p role="alert" className="rounded-md bg-red-50 px-3 py-2 text-sm text-red-700">
+                {error}
+              </p>
+            )}
+            {typeof message === "string" && (
+              <p className="rounded-md bg-emerald-50 px-3 py-2 text-sm text-emerald-800">{message}</p>
+            )}
+            {creating && (
+              <div>
+                <label className="label" htmlFor="full_name">
+                  Your name
+                </label>
+                <input className="input" id="full_name" name="full_name" autoComplete="name" maxLength={100} required />
+              </div>
+            )}
+            <div>
+              <label className="label" htmlFor="email">
+                Email
+              </label>
+              <input
+                className="input"
+                id="email"
+                name="email"
+                type="email"
+                autoComplete="email"
+                defaultValue={creating ? invitedEmail : undefined}
+                readOnly={creating && Boolean(invitedEmail)}
+                required
+              />
+            </div>
+            {!resetting && (
+              <div>
+                <label className="label" htmlFor="password">
+                  Password
+                </label>
+                <input
+                  className="input"
+                  id="password"
+                  name="password"
+                  type="password"
+                  autoComplete={creating ? "new-password" : "current-password"}
+                  minLength={8}
+                  required
+                />
+                {creating && <p className="hint">At least 8 characters.</p>}
+              </div>
+            )}
+            <button className="btn w-full">{creating ? "Create account" : resetting ? "Send reset link" : "Sign in"}</button>
+            {!creating && !resetting && (
+              <p className="text-center text-sm">
+                <Link href="/login?mode=reset" className="text-slate-600 underline">
+                  Forgot your password?
+                </Link>
+              </p>
+            )}
+          </form>
+        )}
 
         <p className="mt-4 text-center text-sm text-slate-600">
-          {creating ? (
+          {creating || resetting ? (
             <>
-              Already have an account?{" "}
+              {resetting ? "Remembered it?" : "Already have an account?"}{" "}
               <Link href="/login" className="font-medium text-brand underline">
                 Sign in
               </Link>
             </>
           ) : (
             <>
-              New here?{" "}
-              <Link href="/login?mode=signup" className="font-medium text-brand underline">
-                Create an account
-              </Link>
+              New here? Open the link in your invitation email to create your account.
             </>
           )}
         </p>

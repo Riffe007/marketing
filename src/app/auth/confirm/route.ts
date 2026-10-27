@@ -2,7 +2,7 @@ import type { EmailOtpType } from "@supabase/supabase-js";
 import { NextResponse, type NextRequest } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 
-// Handles the link in Supabase's confirmation email (both link formats).
+// Handles confirmation and password-reset links (both link formats).
 export async function GET(request: NextRequest) {
   const { searchParams, origin } = request.nextUrl;
   const code = searchParams.get("code");
@@ -20,6 +20,8 @@ export async function GET(request: NextRequest) {
     ok = !error;
   }
 
+  // A password-reset link signs the person in just to choose a new password.
+  if (ok && type === "recovery") return NextResponse.redirect(`${origin}/reset-password`);
   if (ok) return NextResponse.redirect(`${origin}/profile?welcome=1`);
   const message = encodeURIComponent("That confirmation link is invalid or has expired.");
   return NextResponse.redirect(`${origin}/login?error=${message}`);

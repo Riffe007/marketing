@@ -2,7 +2,9 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { requireProfile } from "@/lib/auth";
+import { emailInvitation, issueInviteLink } from "@/lib/invitations";
 import { ROLES, audit, can, type Role } from "@/lib/policy";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -16,7 +18,7 @@ async function requireManager() {
 }
 
 export async function inviteUser(formData: FormData) {
-  const { supabase, user } = await requireManager();
+  const { supabase, user, profile } = await requireManager();
   const email = text(formData, "email").toLowerCase();
   const role = text(formData, "role") as Role;
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) back("error", "Enter a valid email address.");
@@ -28,9 +30,47 @@ export async function inviteUser(formData: FormData) {
   const { error } = await supabase.from("invitations").upsert({ email, role, accepted_at: null });
   if (error) back("error", error.message);
 
-  void audit(supabase, { actorId: user.id, type: "user.invited", detail: { email, role } });
+  const result = await sendInvitation(supabase, email, role, profile.full_name || profile.email);
+  void audit(supabase, { actorId: user.id, type: "user.invited", detail: { email, role, emailed: result.sent } });
   revalidatePath("/users");
-  back("ok", `${email} is invited as ${role}. Send them the sign-up link below.`);
+  if (result.sent) return back("ok", `Invitation emailed to ${email}.`);
+  back("error", `${email} is invited, but the email was not sent: ${result.reason}. Use "Copy link" to send it yourself.`);
+}
+
+/** A fresh link (replacing the old one), emailed to the person. */
+async function sendInvitation(supabase: SupabaseClient, email: string, role: Role, invitedBy: string) {
+  try {
+    const link = await issueInviteLink(supabase, email);
+    return await emailInvitation({ email, role, link, invitedBy });
+  } catch (error) {
+    return { sent: false as const, reason: error instanceof Error ? error.message : "the link could not be made" };
+  }
+}
+
+export async function resendInvite(formData: FormData) {
+  const { supabase, user, profile } = await requireManager();
+  const email = text(formData, "email");
+  const { data: invite } = await supabase.from("invitations").select("role").eq("email", email).is("accepted_at", null).maybeSingle();
+  if (!invite) back("error", `There is no open invitation for ${email}.`);
+  const result = await sendInvitation(supabase, email, invite!.role as Role, profile.full_name || profile.email);
+  void audit(supabase, { actorId: user.id, type: "user.invite.resent", detail: { email, emailed: result.sent } });
+  revalidatePath("/users");
+  if (result.sent) return back("ok", `Invitation emailed to ${email} again. Earlier links no longer work.`);
+  back("error", `The email was not sent: ${result.reason}. Use "Copy link" to send it yourself.`);
+}
+
+/** A fresh link for the admin to send themselves. Earlier links stop working. */
+export async function copyInviteLink(email: string): Promise<{ link?: string; error?: string }> {
+  const session = await requireProfile();
+  if (!can(session.profile, "users.manage")) return { error: "Only admins can manage people." };
+  try {
+    const link = await issueInviteLink(session.supabase, email);
+    void audit(session.supabase, { actorId: session.user.id, type: "user.invite.link", detail: { email } });
+    revalidatePath("/users");
+    return { link };
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : "Could not make a link." };
+  }
 }
 
 export async function revokeInvite(formData: FormData) {

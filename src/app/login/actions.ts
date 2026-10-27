@@ -2,6 +2,9 @@
 
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
+import { hubEmailHtml, sendHubEmail } from "@/lib/email";
+import { hubOrigin } from "@/lib/origin";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
 function credentials(formData: FormData) {
@@ -32,30 +35,36 @@ export async function signIn(formData: FormData) {
 
 export async function signUp(formData: FormData) {
   const { email, password } = credentials(formData);
+  const invite = String(formData.get("invite") ?? "");
+  const fullName = String(formData.get("full_name") ?? "").trim().slice(0, 100);
+  // Keeps the private link on the page if something needs correcting.
+  const again = `signup&invite=${encodeURIComponent(invite)}&email=${encodeURIComponent(email)}`;
 
   const allowed = (process.env.ALLOWED_EMAIL_DOMAINS ?? "")
     .split(",")
     .map((d) => d.trim().toLowerCase())
     .filter(Boolean);
   if (allowed.length && !allowed.includes(email.split("@")[1] ?? "")) {
-    fail("Sign-up is limited to SAVI email addresses.", "signup");
+    fail("Sign-up is limited to SAVI email addresses.", again);
   }
-  if (password.length < 8) fail("Use a password of at least 8 characters.", "signup");
+  if (password.length < 8) fail("Use a password of at least 8 characters.", again);
 
   const origin = (await headers()).get("origin") ?? "";
   const supabase = await createClient();
   const { data, error } = await supabase.auth.signUp({
     email,
     password,
-    options: { emailRedirectTo: `${origin}/auth/confirm` },
+    // The database checks the token against the invitation before creating the account.
+    options: { emailRedirectTo: `${origin}/auth/confirm`, data: { invite_token: invite, full_name: fullName } },
   });
   if (error) {
-    // The database refuses sign-up for anyone without an invitation.
+    // The database refuses sign-up without an invitation and its private link. Supabase reports
+    // the trigger's refusal as a generic database error, so the invitation is checked by name here.
     fail(
-      /database error|not_invited/i.test(error.message)
-        ? "This email has not been invited. Ask a SAVI admin to invite you, then try again."
+      /database error|not_invited|invalid_invite/i.test(error.message)
+        ? "This sign-up link is not valid for this email, or it has expired. Use the newest link in your invitation email, or ask a SAVI admin to resend it."
         : error.message,
-      "signup",
+      again,
     );
   }
 
@@ -64,6 +73,46 @@ export async function signUp(formData: FormData) {
   redirect(
     `/login?message=${encodeURIComponent("Check your email for a confirmation link, then sign in.")}`,
   );
+}
+
+/**
+ * Emails a link to choose a new password. The hub sends it itself, through the
+ * connected email account, so it does not depend on Supabase's limited mail.
+ * The reply is the same whether or not the address has an account.
+ */
+export async function requestPasswordReset(formData: FormData) {
+  const email = String(formData.get("email") ?? "").trim().toLowerCase();
+  const done = () =>
+    redirect(`/login?message=${encodeURIComponent("If that email has an account, a link to choose a new password is on its way.")}`);
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) fail("Enter your email address.", "reset");
+
+  const admin = createAdminClient();
+  if (!admin) fail("Password reset is not available right now. Ask a SAVI admin.", "reset");
+  const { data, error } = await admin!.auth.admin.generateLink({ type: "recovery", email });
+  // No account, or a deactivated one: say the same thing, so addresses cannot be tested.
+  if (error || !data.properties?.hashed_token) return done();
+
+  const url = `${hubOrigin()}/auth/confirm?token_hash=${data.properties.hashed_token}&type=recovery`;
+  const paragraphs = ["Someone asked to reset the password for your SAVI Marketing Hub account.", "Use the button below to choose a new one."];
+  const footnote = "This link works once and expires in an hour. If you did not ask for it, you can ignore this email.";
+  const sent = await sendHubEmail({
+    to: email,
+    subject: "Choose a new password for the SAVI Marketing Hub",
+    text: `${paragraphs.join("\n\n")}\n\nChoose a new password: ${url}\n\n${footnote}`,
+    html: hubEmailHtml({ heading: "Choose a new password", paragraphs, button: "Choose a new password", url, footnote }),
+  });
+  if (!sent.sent) console.error("Password reset email was not sent", sent.reason);
+  done();
+}
+
+/** Sets a new password for the person signed in through their reset link. */
+export async function setNewPassword(formData: FormData) {
+  const password = String(formData.get("password") ?? "");
+  if (password.length < 8) redirect(`/reset-password?error=${encodeURIComponent("Use a password of at least 8 characters.")}`);
+  const supabase = await createClient();
+  const { error } = await supabase.auth.updateUser({ password });
+  if (error) redirect(`/reset-password?error=${encodeURIComponent(error.message)}`);
+  redirect("/");
 }
 
 export async function signOut() {

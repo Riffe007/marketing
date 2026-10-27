@@ -1,11 +1,12 @@
-import { headers } from "next/headers";
 import { notFound } from "next/navigation";
+import { CopyInviteLink } from "@/components/copy-invite-link";
 import { Notice } from "@/components/notice";
 import { requireProfile } from "@/lib/auth";
 import { ROLES, ROLE_LABELS, can, type Role } from "@/lib/policy";
-import { inviteUser, revokeInvite, updateUser } from "../user-actions";
+import { inviteUser, resendInvite, revokeInvite, updateUser } from "../user-actions";
 
 const day = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "America/New_York" });
+const sentDate = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: "America/New_York" });
 
 const ROLE_HELP: Record<string, string> = {
   advisor: "Creates content, campaigns, pages and agents. Cannot approve.",
@@ -21,10 +22,8 @@ export default async function UsersPage({ searchParams }: PageProps<"/users">) {
 
   const [{ data: people }, { data: invites }] = await Promise.all([
     supabase.from("profiles").select("id, email, full_name, title, role, active, created_at, deactivated_at").order("created_at"),
-    supabase.from("invitations").select("email, role, created_at").is("accepted_at", null).order("created_at", { ascending: false }),
+    supabase.from("invitations").select("email, role, created_at, sent_at").is("accepted_at", null).order("created_at", { ascending: false }),
   ]);
-  const host = (await headers()).get("host") ?? "";
-  const signUpLink = `${host.startsWith("localhost") || host.startsWith("127.") ? "http" : "https"}://${host}/login?mode=signup`;
 
   return (
     <div className="min-w-0 space-y-4">
@@ -119,20 +118,27 @@ export default async function UsersPage({ searchParams }: PageProps<"/users">) {
                 {invites.map((invite) => (
                   <li key={invite.email} className="flex flex-wrap items-center gap-2 py-2">
                     <span className="mr-auto min-w-0 truncate text-slate-900">
-                      {invite.email} <span className="text-xs capitalize text-slate-500">· {ROLE_LABELS[invite.role as Role] ?? invite.role}</span>
+                      {invite.email} <span className="text-xs text-slate-500">· {ROLE_LABELS[invite.role as Role] ?? invite.role}</span>
+                      <span className="block text-xs text-slate-500">
+                        {invite.sent_at ? `Link sent ${sentDate.format(new Date(invite.sent_at))}` : "Not sent yet: use Resend"}
+                      </span>
                     </span>
+                    <form action={resendInvite}>
+                      <input type="hidden" name="email" value={invite.email} />
+                      <button className="btn-secondary !py-1 !text-xs">Resend</button>
+                    </form>
                     <form action={revokeInvite}>
                       <input type="hidden" name="email" value={invite.email} />
                       <button className="btn-danger !py-1 !text-xs">Withdraw</button>
                     </form>
+                    <CopyInviteLink email={invite.email} />
                   </li>
                 ))}
               </ul>
             )}
             <p className="mt-3 text-xs text-slate-500">
-              The hub does not email invitations yet. Send each person this link and ask them to sign up with the email
-              you invited:
-              <code className="mt-1 block break-all rounded bg-slate-100 px-2 py-1">{signUpLink}</code>
+              Each invitation is emailed with a private link that works for 14 days and only for that person. Resend or
+              Copy link makes a new one and cancels the old.
             </p>
           </section>
         </div>

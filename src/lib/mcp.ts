@@ -4,8 +4,11 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { checkApiUrl } from "@/lib/custom-apis";
 import { HubOAuthProvider, safeFetch } from "@/lib/mcp-oauth";
+import { hubOrigin } from "@/lib/origin";
 import { getJsonSecret, getSecret } from "@/lib/secrets";
 import type { ToolDef } from "@/lib/tools/types";
+
+export { hubOrigin };
 
 export type McpServer = {
   id: string;
@@ -26,13 +29,6 @@ export type McpServer = {
 export const mcpKeyFor = (id: string) => `mcp:${id}`;
 /** Where a client registered with the app by hand (client id and secret) is kept. */
 export const mcpClientKeyFor = (id: string) => `mcp-client:${id}`;
-
-/** The hub's public address, which sign-in servers send people back to. */
-export function hubOrigin() {
-  if (process.env.HUB_URL) return process.env.HUB_URL.replace(/\/+$/, "");
-  const production = process.env.VERCEL_PROJECT_PRODUCTION_URL;
-  return production ? `https://${production}` : "http://localhost:3000";
-}
 
 /** The sign-in for an app that uses OAuth. */
 export async function oauthProviderFor(server: McpServer) {

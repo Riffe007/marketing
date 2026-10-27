@@ -17,7 +17,8 @@ Until setup is finished, only the checks run.
 1. Create a project at supabase.com and note its **database password** and **project reference** (the code in its URL).
 2. Create an access token at supabase.com/dashboard/account/tokens.
 3. In the project, under Authentication → URL Configuration, set the Site URL to the production address and add `<address>/auth/confirm` to the redirect URLs. Without this, confirmation emails link to localhost.
-4. Under Authentication → Emails, either connect your own email service (SMTP) or turn off "Confirm email". Supabase's built-in sender allows only a few emails an hour, and sign-up is already invitation-only.
+4. Under Authentication → Sign In / Providers → Email, turn off "Confirm email". The hub sends its own emails (below), and each invitation carries a private link that the database checks at sign-up, so a confirmation email adds nothing. Supabase's built-in sender allows only a few emails an hour and only reliably reaches members of your Supabase team.
+5. For the hub's own emails (invitations and password resets), create a Resend account, verify your sending domain there with the DNS records it gives you, and connect it in the hub under Integrations → Resend with a From address on that domain. Without it, invite people with "Copy link" on the People screen.
 
 ### 2. Vercel
 
