@@ -13,6 +13,7 @@ import {
   saveIntegration,
   startMcpSignIn,
   testIntegration,
+  testIntegrationRequest,
   testMcpServer,
   updateMcpServer,
 } from "../platform-actions";
@@ -25,21 +26,28 @@ export default async function IntegrationsPage({ searchParams }: PageProps<"/int
   const canApprove = can(profile, "integrations.approve");
   const canRequest = can(profile, "integrations.request");
 
-  // Admins can read saved settings; advisors only learn which apps are connected.
-  const { data: rows } = isAdmin
-    ? await supabase.from("integration_connections").select("id, config")
-    : { data: null };
-  const saved = new Map<string, Record<string, string>>((rows ?? []).map((r) => [r.id, r.config]));
+  // Admins read every saved setting; approvers and requesters only what the database lets them see.
+  // Credentials are not in these rows.
+  const { data: rows } = await supabase
+    .from("integration_connections")
+    .select("id, config, status, requested_by, review_note");
+  const saved = new Map((rows ?? []).map((r) => [r.id as string, r]));
   const { data: connectedIds } = await supabase.rpc("connected_integrations");
   const connected = new Set<string>((connectedIds as string[] | null) ?? []);
 
+  /** Who may fill in the form: admins always; anyone else for a requestable integration, until it is approved. */
+  const mayFill = (integration: (typeof INTEGRATIONS)[number]) => {
+    if (isAdmin) return true;
+    const row = saved.get(integration.id);
+    return Boolean(integration.requestable && canRequest && (!row || (row.requested_by === profile.id && row.status !== "approved")));
+  };
+
   // Only which secret fields are filled in is used below; the values never leave the server.
   const savedSecrets = new Map<string, Set<string>>();
-  if (isAdmin) {
-    for (const integration of INTEGRATIONS) {
-      const secrets = await getJsonSecret(`integration:${integration.id}`);
-      savedSecrets.set(integration.id, new Set(Object.keys(secrets)));
-    }
+  for (const integration of INTEGRATIONS) {
+    if (!saved.has(integration.id) || !mayFill(integration)) continue;
+    const secrets = await getJsonSecret(`integration:${integration.id}`);
+    savedSecrets.set(integration.id, new Set(Object.keys(secrets)));
   }
   // Everyone sees what is connected; requests only their own, and approvers all of them.
   const visible = <T extends { status: string; requested_by: string | null }>(rows: T[]) =>
@@ -74,8 +82,11 @@ export default async function IntegrationsPage({ searchParams }: PageProps<"/int
 
       <div className="grid gap-6 lg:grid-cols-2">
         {INTEGRATIONS.map((integration) => {
-          const config = saved.get(integration.id) ?? {};
+          const row = saved.get(integration.id);
+          const config = (row?.config as Record<string, string> | undefined) ?? {};
           const isConnected = connected.has(integration.id);
+          const request = row && row.status !== "approved" ? row : null;
+          const ownRequest = request?.requested_by === profile.id;
           return (
             <section key={integration.id} className="card space-y-4">
               <div className="flex items-start gap-3">
@@ -90,14 +101,21 @@ export default async function IntegrationsPage({ searchParams }: PageProps<"/int
                   <h2 className="font-semibold text-brand">{integration.name}</h2>
                   <p className="text-sm text-slate-600">{integration.description}</p>
                 </div>
-                <span
-                  className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-medium ${
-                    isConnected ? "bg-emerald-100 text-emerald-800" : "bg-slate-100 text-slate-600"
-                  }`}
-                >
-                  {isConnected ? "Connected" : "Not connected"}
-                </span>
+                {request ? (
+                  <ConnectionStatus status={request.status} enabled={false} />
+                ) : (
+                  <span
+                    className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-medium ${
+                      isConnected ? "bg-emerald-100 text-emerald-800" : "bg-slate-100 text-slate-600"
+                    }`}
+                  >
+                    {isConnected ? "Connected" : "Not connected"}
+                  </span>
+                )}
               </div>
+              {request?.status === "declined" && request.review_note && (canApprove || ownRequest) && (
+                <p className="text-sm text-slate-700">Approver&apos;s note: {request.review_note}</p>
+              )}
 
               <div>
                 <p className="text-xs font-medium uppercase tracking-wide text-slate-500">
@@ -112,8 +130,14 @@ export default async function IntegrationsPage({ searchParams }: PageProps<"/int
                 </ul>
               </div>
 
-              {isAdmin ? (
+              {mayFill(integration) ? (
                 <form className="space-y-3 border-t border-slate-200 pt-4">
+                  {!isAdmin && (
+                    <p className="text-sm text-slate-600">
+                      No code needed. Your request goes to the approvers, and {integration.name} works once one of
+                      them approves it.
+                    </p>
+                  )}
                   <input type="hidden" name="id" value={integration.id} />
                   {integration.fields.map((field) => {
                     const hasValue = field.secret
@@ -143,23 +167,46 @@ export default async function IntegrationsPage({ searchParams }: PageProps<"/int
                   })}
                   <div className="flex flex-wrap gap-2 pt-1">
                     <button className="btn" formAction={saveIntegration}>
-                      {isConnected ? "Save changes" : "Connect"}
+                      {isAdmin
+                        ? request
+                          ? "Connect and approve"
+                          : isConnected
+                            ? "Save changes"
+                            : "Connect"
+                        : request
+                          ? "Send again for approval"
+                          : "Send for approval"}
                     </button>
                     {integration.test && (
                       <button className="btn-secondary" formAction={testIntegration}>
                         Test connection
                       </button>
                     )}
-                    {isConnected && (
+                    {row && (
                       <button className="btn-danger ml-auto" formAction={disconnectIntegration}>
-                        Disconnect
+                        {isAdmin ? (request ? "Remove request" : "Disconnect") : "Withdraw"}
                       </button>
                     )}
                   </div>
                 </form>
+              ) : request?.status === "pending" && canApprove ? (
+                <form className="flex flex-wrap items-center gap-2 border-t border-slate-200 pt-3">
+                  <input type="hidden" name="id" value={integration.id} />
+                  {config.instance_url && (
+                    <p className="w-full break-all font-mono text-xs text-slate-500">{config.instance_url}</p>
+                  )}
+                  {integration.test && (
+                    <button className="btn-secondary" formAction={testIntegrationRequest}>
+                      Test
+                    </button>
+                  )}
+                  <Link className="btn" href="/approvals">
+                    Decide on Approvals
+                  </Link>
+                </form>
               ) : (
                 <p className="border-t border-slate-200 pt-3 text-sm text-slate-500">
-                  An admin manages this connection.
+                  {request ? "Waiting for an approver." : "An admin manages this connection."}
                 </p>
               )}
             </section>

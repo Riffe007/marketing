@@ -23,6 +23,11 @@ export type IntegrationDef = {
   colors: [string, string];
   fields: IntegrationField[];
   tools: ToolDef[];
+  /**
+   * Anyone may request it, and it works once an approver approves. Otherwise only admins
+   * connect it. Keep in step with integration_requestable() in the database.
+   */
+  requestable?: boolean;
   /** Returns an error message if the settings are unusable, before saving. */
   validate?: (config: Record<string, string>) => string | null;
   /** Makes a harmless live call to prove the credentials work; throws on failure. */

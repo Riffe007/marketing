@@ -3,6 +3,7 @@ import { Notice } from "@/components/notice";
 import { StatusBadge } from "@/components/status-badge";
 import { requireProfile } from "@/lib/auth";
 import { channelLabel } from "@/lib/channels";
+import { getIntegration } from "@/lib/integrations";
 import { can } from "@/lib/policy";
 import { reviewContent } from "../campaign-actions";
 import { reviewConnection } from "../platform-actions";
@@ -59,13 +60,23 @@ export default async function ApprovalsPage({ searchParams }: PageProps<"/approv
     ? apiQuery.eq("status", "pending")
     : apiQuery.eq("requested_by", profile.id).in("status", ["pending", "declined"]);
 
+  let builtinQuery = supabase
+    .from("integration_connections")
+    .select("id, config, status, review_note, requested_by, updated_at, profiles!integration_connections_requested_by_fkey(full_name, email)")
+    .order("updated_at");
+  builtinQuery = approver
+    ? builtinQuery.eq("status", "pending")
+    : builtinQuery.eq("requested_by", profile.id).in("status", ["pending", "declined"]);
+
   const [
     { data: items, error: itemsError },
     { data: sites, error: sitesError },
     { data: apps, error: appsError },
     { data: customApis, error: apisError },
-  ] = await Promise.all([contentQuery, siteQuery, appQuery, apiQuery]);
-  const loadError = itemsError?.message ?? sitesError?.message ?? appsError?.message ?? apisError?.message;
+    { data: builtins, error: builtinsError },
+  ] = await Promise.all([contentQuery, siteQuery, appQuery, apiQuery, builtinQuery]);
+  const loadError =
+    itemsError?.message ?? sitesError?.message ?? appsError?.message ?? apisError?.message ?? builtinsError?.message;
   const connections = [
     ...(apps ?? []).map((a) => ({ ...a, kind: "mcp" as const, address: a.url, actions: [] as { name: string; method: string; path: string; side_effect: boolean }[] })),
     ...(customApis ?? []).map((a) => ({
@@ -75,6 +86,18 @@ export default async function ApprovalsPage({ searchParams }: PageProps<"/approv
       address: a.base_url,
       actions: (a.custom_api_actions ?? []) as { name: string; method: string; path: string; side_effect: boolean }[],
     })),
+    ...(builtins ?? []).map((b) => {
+      const integration = getIntegration(b.id);
+      return {
+        ...b,
+        kind: "integration" as const,
+        name: integration?.name ?? b.id,
+        description: integration?.description ?? null,
+        auth_type: null,
+        address: (b.config as Record<string, string> | null)?.instance_url ?? "",
+        actions: [] as { name: string; method: string; path: string; side_effect: boolean }[],
+      };
+    }),
   ];
   const empty = !items?.length && !sites?.length && !connections.length;
 
@@ -100,7 +123,9 @@ export default async function ApprovalsPage({ searchParams }: PageProps<"/approv
         {connections.map((c) => (
           <li key={`${c.kind}-${c.id}`} className="card space-y-3">
             <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
-              <span className="font-medium text-brand">{c.kind === "mcp" ? "App connection" : "API connection"}</span>
+              <span className="font-medium text-brand">
+                {c.kind === "mcp" ? "App connection" : c.kind === "api" ? "API connection" : "Integration"}
+              </span>
               <span
                 className={`rounded-full px-2 py-0.5 font-medium ${
                   c.status === "declined" ? "bg-red-100 text-red-800" : "bg-amber-100 text-amber-900"
@@ -119,6 +144,12 @@ export default async function ApprovalsPage({ searchParams }: PageProps<"/approv
                   ? "Signs in on the app's own page after approval. Its tools then work for everyone."
                   : "Uses a key the requester saved. Its tools then work for everyone."}{" "}
                 Anything that changes something in the app still asks the advisor first.
+              </p>
+            )}
+            {c.kind === "integration" && (
+              <p className="text-sm text-slate-600">
+                Uses the sign-in details the requester saved; test it on the Integrations screen first. Its tools then
+                work for everyone. Anything that creates or changes a record still asks the advisor first.
               </p>
             )}
             {c.kind === "api" && (

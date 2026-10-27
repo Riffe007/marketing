@@ -32,6 +32,7 @@ export const salesforce: IntegrationDef = {
   name: "Salesforce",
   description: "Look up contacts, campaigns and other records, and create new ones.",
   colors: ["#00a1e0", "#0b5cab"],
+  requestable: true,
   fields: [
     {
       key: "instance_url",

@@ -14,6 +14,7 @@ import {
   type ApiParam,
 } from "@/lib/custom-apis";
 import { getIntegration } from "@/lib/integrations";
+import type { IntegrationDef } from "@/lib/integrations/types";
 import { auth as mcpAuth } from "@modelcontextprotocol/sdk/client/auth.js";
 import { listMcpTools, mcpClientKeyFor, mcpKeyFor, oauthProviderFor, type McpServer } from "@/lib/mcp";
 import { mcpOAuthKeyFor, safeFetch } from "@/lib/mcp-oauth";
@@ -193,13 +194,32 @@ export async function updateModel(formData: FormData) {
 
 const integrationSecret = (id: string) => `integration:${id}`;
 
-/** Reads the form, keeping saved values for secret fields left blank. */
+type IntegrationRow = { requested_by: string | null; status: string };
+
+/**
+ * Reads the form, keeping saved values for secret fields left blank. Admins connect any
+ * integration; anyone else only requests one marked requestable, or changes their own request.
+ */
 async function mergedConfig(formData: FormData) {
-  const session = await requireCapability("integrations.manage", "/integrations");
+  const session = await requireCapability("integrations.request", "/integrations");
   const integration = getIntegration(text(formData, "id"));
   if (!integration) return back("/integrations", "error", "Unknown integration.");
+  const isAdmin = can(session.profile, "integrations.manage");
+  const { data } = await session.supabase
+    .from("integration_connections")
+    .select("requested_by, status")
+    .eq("id", integration.id)
+    .maybeSingle();
+  const row = data as IntegrationRow | null;
+  if (!isAdmin) {
+    if (!integration.requestable) return back("/integrations", "error", `Only an admin can connect ${integration.name}.`);
+    if (row && !mayEdit(session.profile, session.user.id, row)) {
+      return back("/integrations", "error", `${integration.name} is already connected or requested. Only an admin can change it.`);
+    }
+  }
 
-  const saved = await getJsonSecret(integrationSecret(integration.id));
+  // Saved credentials fill blank fields only for whoever may change them.
+  const saved = isAdmin || row ? await getJsonSecret(integrationSecret(integration.id)) : {};
   const plain: Record<string, string> = {};
   const secret: Record<string, string> = {};
   for (const field of integration.fields) {
@@ -213,11 +233,33 @@ async function mergedConfig(formData: FormData) {
   const problem = integration.validate?.({ ...plain, ...secret });
   if (problem) return back("/integrations", "error", `${integration.name}: ${problem}`);
 
-  return { ...session, integration, plain, secret };
+  return { ...session, integration, plain, secret, row, isAdmin };
 }
 
 export async function saveIntegration(formData: FormData) {
-  const { supabase, user, integration, plain, secret } = await mergedConfig(formData);
+  const { supabase, user, integration, plain, secret, row, isAdmin } = await mergedConfig(formData);
+  const now = new Date().toISOString();
+
+  if (!isAdmin) {
+    // The request is written first, so the database's rules decide before any credential is stored.
+    const values = { config: plain, enabled: false, status: "pending", reviewed_by: null, reviewed_at: null, updated_at: now };
+    const { data, error } = row
+      ? await supabase.from("integration_connections").update(values).eq("id", integration.id).select("id")
+      : await supabase.from("integration_connections").insert({ id: integration.id, requested_by: user.id, ...values }).select("id");
+    if (error?.code === "23505") {
+      return back("/integrations", "error", `Someone has already asked for ${integration.name}. An approver can decide on it.`);
+    }
+    if (error || !data?.length) return back("/integrations", "error", error?.message ?? "Could not send the request.");
+    try {
+      await setSecret(integrationSecret(integration.id), JSON.stringify(secret));
+    } catch (error) {
+      return back("/integrations", "error", message(error, "Could not save the credentials."));
+    }
+    void audit(supabase, { actorId: user.id, type: "integration.requested", detail: { id: integration.id } });
+    revalidatePath("/", "layout");
+    return back("/integrations", "ok", `${integration.name} was sent for approval. It works once an approver approves it.`);
+  }
+
   try {
     await setSecret(integrationSecret(integration.id), JSON.stringify(secret));
   } catch (error) {
@@ -227,36 +269,66 @@ export async function saveIntegration(formData: FormData) {
     id: integration.id,
     config: plain,
     enabled: true,
-    updated_at: new Date().toISOString(),
+    // An admin's connection works straight away, and connecting a request approves it.
+    status: "approved",
+    reviewed_by: user.id,
+    reviewed_at: now,
+    review_note: null,
+    updated_at: now,
   });
   if (error) back("/integrations", "error", error.message);
 
   void audit(supabase, { actorId: user.id, type: "integration.connected", detail: { id: integration.id } });
-  revalidatePath("/integrations");
+  revalidatePath("/", "layout");
   back("/integrations", "ok", `${integration.name} connected.`);
 }
 
 export async function testIntegration(formData: FormData) {
   const { integration, plain, secret } = await mergedConfig(formData);
   if (!integration.test) return back("/integrations", "ok", "Nothing to test for this integration.");
+  await runIntegrationTest(integration, { ...plain, ...secret });
+}
 
+/** Approvers test a request with what the requester saved, before deciding. */
+export async function testIntegrationRequest(formData: FormData) {
+  const { supabase } = await requireCapability("integrations.approve", "/integrations");
+  const integration = getIntegration(text(formData, "id"));
+  if (!integration?.test) return back("/integrations", "ok", "Nothing to test for this integration.");
+  const { data: row } = await supabase
+    .from("integration_connections")
+    .select("config")
+    .eq("id", integration.id)
+    .maybeSingle();
+  if (!row) return back("/integrations", "error", `${integration.name} has not been requested.`);
+  const secrets = await getJsonSecret(integrationSecret(integration.id));
+  await runIntegrationTest(integration, { ...(row.config as Record<string, string>), ...secrets });
+}
+
+async function runIntegrationTest(integration: IntegrationDef, config: Record<string, string>) {
   let outcome: { kind: "ok" | "error"; text: string };
   try {
-    outcome = { kind: "ok", text: `${integration.name}: ${await integration.test({ ...plain, ...secret })}` };
+    outcome = { kind: "ok", text: `${integration.name}: ${await integration.test!(config)}` };
   } catch (error) {
     outcome = { kind: "error", text: `${integration.name}: ${message(error, "The test failed.")}` };
   }
   back("/integrations", outcome.kind, outcome.text);
 }
 
+/** Admins disconnect any integration; a requester withdraws their own request. */
 export async function disconnectIntegration(formData: FormData) {
-  const { supabase, user } = await requireCapability("integrations.manage", "/integrations");
+  const { supabase, user, profile } = await requireCapability("integrations.request", "/integrations");
   const id = text(formData, "id");
-  await supabase.from("integration_connections").delete().eq("id", id);
+  const isAdmin = can(profile, "integrations.manage");
+  const { data } = await supabase.from("integration_connections").select("requested_by, status").eq("id", id).maybeSingle();
+  if (!isAdmin && !mayEdit(profile, user.id, data as IntegrationRow | null)) {
+    return back("/integrations", "error", "Only an admin can disconnect this.");
+  }
+  const { data: removed } = await supabase.from("integration_connections").delete().eq("id", id).select("id");
+  if (!removed?.length) return back("/integrations", "error", "It could not be removed.");
   await deleteSecret(integrationSecret(id));
-  void audit(supabase, { actorId: user.id, type: "integration.disconnected", detail: { id } });
-  revalidatePath("/integrations");
-  back("/integrations", "ok", "Disconnected.");
+  void audit(supabase, { actorId: user.id, type: isAdmin ? "integration.disconnected" : "integration.withdrawn", detail: { id } });
+  revalidatePath("/", "layout");
+  back("/integrations", "ok", isAdmin ? "Disconnected." : "Request withdrawn.");
 }
 
 // Connections: anyone may request one; it works once an approver approves it ----------
@@ -272,11 +344,15 @@ function mayEdit(profile: Profile, userId: string, row: Connection | null) {
 /** Approvers decide on requests. The database refuses anyone else, and own requests while someone else could decide. */
 export async function reviewConnection(formData: FormData) {
   const { supabase, user } = await requireCapability("integrations.approve", "/approvals");
-  const kind = text(formData, "kind") === "api" ? "api" : "mcp";
+  const rawKind = text(formData, "kind");
+  const kind = rawKind === "api" || rawKind === "integration" ? rawKind : "mcp";
   const id = text(formData, "id");
   const decision = text(formData, "decision") === "approved" ? "approved" : "declined";
   const note = text(formData, "note").slice(0, 1000);
-  const { error } = await supabase.rpc("review_integration", { kind, target: id, decision, note });
+  const { error } =
+    kind === "integration"
+      ? await supabase.rpc("review_builtin_integration", { target: id, decision, note })
+      : await supabase.rpc("review_integration", { kind, target: id, decision, note });
   if (error) back("/approvals", "error", error.message);
   void audit(supabase, { actorId: user.id, type: `connection.${decision}`, detail: { kind, id, note } });
   revalidatePath("/", "layout");
