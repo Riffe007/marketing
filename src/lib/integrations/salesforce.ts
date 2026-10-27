@@ -30,7 +30,10 @@ async function check(res: Response) {
 export const salesforce: IntegrationDef = {
   id: "salesforce",
   name: "Salesforce",
-  description: "Look up contacts, campaigns and other records, and create new ones.",
+  // No tool reads records: names, emails and health details must never reach a model. Reading
+  // will come back as counts and lists over fields an admin marks safe, agreed with SAVI's
+  // Salesforce team.
+  description: "Create records such as tasks and campaign members. Looking up people comes later, without sharing personal details with the AI.",
   colors: ["#00a1e0", "#0b5cab"],
   requestable: true,
   fields: [
@@ -63,28 +66,6 @@ export const salesforce: IntegrationDef = {
     return `Connected. ${data.DailyApiRequests?.Remaining ?? "Unknown"} API requests remaining today.`;
   },
   tools: [
-    {
-      name: "salesforce_query",
-      label: "Salesforce: look up records",
-      description:
-        "Run a read-only SOQL SELECT query against Salesforce, for example to find contacts, campaigns or events. Always include a LIMIT.",
-      parameters: {
-        type: "object",
-        properties: {
-          soql: { type: "string", description: "A SOQL query starting with SELECT" },
-        },
-        required: ["soql"],
-      },
-      async execute(args, ctx) {
-        const soql = String(args.soql ?? "").trim();
-        if (!/^select\s/i.test(soql)) throw new Error("Only SELECT queries are allowed.");
-        const { base, headers } = await connect(ctx.config);
-        const data = (await check(
-          await fetch(`${base}${API}/query?q=${encodeURIComponent(soql)}`, { headers }),
-        )) as { totalSize: number; records: unknown[] };
-        return { total: data.totalSize, records: data.records.slice(0, 50) };
-      },
-    },
     {
       name: "salesforce_create_record",
       label: "Salesforce: create a record",
