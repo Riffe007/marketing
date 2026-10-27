@@ -50,7 +50,7 @@ const APPS: App[] = [
   { href: "/library", label: "Library", icon: FolderOpen, colors: ICON_COLORS.gold },
   { href: "/agents", label: "Agents", icon: Bot, colors: ICON_COLORS.orange },
   { href: "/knowledge", label: "Knowledge", icon: BookOpen, colors: ICON_COLORS.slate },
-  { href: "/integrations", label: "Integrations", icon: Plug, colors: ICON_COLORS.slate, requires: "integrations.manage" },
+  { href: "/integrations", label: "Integrations", icon: Plug, colors: ICON_COLORS.slate, requires: "integrations.request" },
   { href: "/models", label: "Models", icon: Cpu, colors: ICON_COLORS.slate, requires: "models.manage" },
   { href: "/activity", label: "Activity", icon: Activity, colors: ICON_COLORS.slate, requires: "activity.view" },
   { href: "/users", label: "People", icon: UsersRound, colors: ICON_COLORS.slate, requires: "users.manage" },
