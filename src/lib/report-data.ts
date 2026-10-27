@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { EMPTY, type Metrics, type Piece } from "@/lib/reports";
 
-export type ReportFilter = { from?: string; to?: string; campaign?: string };
+export type ReportFilter = { from?: string; to?: string; campaign?: string; /** Only this person's pieces. */ userId?: string };
 
 const isDate = (v: unknown): v is string => typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v);
 
@@ -24,6 +24,7 @@ export async function loadPieces(supabase: SupabaseClient, filter: ReportFilter)
   if (filter.from) query = query.gte("posted_at", `${filter.from}T00:00:00Z`);
   if (filter.to) query = query.lte("posted_at", `${filter.to}T23:59:59Z`);
   if (filter.campaign) query = query.eq("campaign_id", filter.campaign);
+  if (filter.userId) query = query.eq("user_id", filter.userId);
 
   const { data } = await query;
   return (data ?? []).map((row) => {

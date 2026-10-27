@@ -6,6 +6,7 @@ import { LayoutGrid } from "lucide-react";
 
 /** Screen names shown in the header. The home screen is the menu, so the header only says where you are. */
 const TITLES: [string, string][] = [
+  ["/dashboard", "Dashboard"],
   ["/campaigns", "Campaigns"],
   ["/automations", "Automations"],
   ["/calendar", "Calendar"],

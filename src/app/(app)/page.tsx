@@ -12,6 +12,7 @@ import {
   Cpu,
   FolderOpen,
   Image as ImageIcon,
+  LayoutDashboard,
   MessageCircle,
   PenLine,
   Plug,
@@ -37,6 +38,7 @@ type App = {
 };
 
 const APPS: App[] = [
+  { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard, colors: ICON_COLORS.navy },
   { href: "/campaigns", label: "Campaigns", icon: Megaphone, colors: ICON_COLORS.red },
   { href: "/automations", label: "Automations", icon: Zap, colors: ICON_COLORS.gold },
   { href: "/create", label: "Create", icon: PenLine, colors: ICON_COLORS.orange },
@@ -57,7 +59,7 @@ const APPS: App[] = [
   { href: "/profile", label: "Profile", icon: UserRound, colors: ICON_COLORS.slate },
 ];
 
-const DOCK = ["/campaigns", "/create", "/chat", "/approvals"];
+const DOCK = ["/dashboard", "/campaigns", "/create", "/chat", "/approvals"];
 
 // Every size on the home screen is a multiple of --u, a unit derived from the
 // window's size (see .home in globals.css), so icons, text and spacing scale
