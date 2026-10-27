@@ -1,3 +1,4 @@
+import { McpConnectForm } from "@/components/mcp-connect-form";
 import { Notice } from "@/components/notice";
 import { iconGradient } from "@/lib/apps";
 import { requireProfile } from "@/lib/auth";
@@ -8,7 +9,6 @@ import { hubOrigin, loadMcpServers, oauthProviderFor } from "@/lib/mcp";
 import { OAUTH_CALLBACK_PATH } from "@/lib/mcp-oauth";
 import { SECRETS_SETUP_MESSAGE, getJsonSecret, secretsAvailable } from "@/lib/secrets";
 import {
-  addMcpServer,
   disconnectIntegration,
   saveIntegration,
   startMcpSignIn,
@@ -255,82 +255,7 @@ export default async function IntegrationsPage({ searchParams }: PageProps<"/int
           </ul>
         )}
         {canRequest ? (
-          <form action={addMcpServer} className="card grid gap-3 sm:grid-cols-2">
-            <div className="sm:col-span-2">
-              <h3 className="font-semibold text-brand">{isAdmin ? "Connect an app" : "Request an app"}</h3>
-              {!isAdmin && (
-                <p className="mt-1 text-sm text-slate-600">
-                  No code needed. Your request goes to the approvers, and the app works once one of them approves it.
-                </p>
-              )}
-            </div>
-            <div>
-              <label className="label" htmlFor="mcp-name">
-                Name
-              </label>
-              <input id="mcp-name" name="name" className="input" placeholder="e.g. Zapier" required />
-            </div>
-            <div>
-              <label className="label" htmlFor="mcp-url">
-                MCP server address
-              </label>
-              <input id="mcp-url" name="url" type="url" className="input font-mono" placeholder="https://…" required />
-            </div>
-            <div>
-              <label className="label" htmlFor="mcp-auth">
-                How it signs in
-              </label>
-              <select id="mcp-auth" name="auth_type" className="input" defaultValue="oauth">
-                <option value="oauth">Sign in on the app&apos;s page (Canva, Google Drive)</option>
-                <option value="key">With a key or token (Zapier, Make)</option>
-              </select>
-            </div>
-            <div>
-              <label className="label" htmlFor="mcp-key">
-                Key or token <span className="font-normal text-slate-400">(only for key sign-in)</span>
-              </label>
-              <input id="mcp-key" name="key" type="password" autoComplete="off" className="input font-mono" />
-            </div>
-            <div>
-              <label className="label" htmlFor="mcp-description">
-                What it is for <span className="font-normal text-slate-400">(optional)</span>
-              </label>
-              <input id="mcp-description" name="description" className="input" placeholder="e.g. Posts to Facebook and Instagram" />
-            </div>
-            <details className="sm:col-span-2">
-              <summary className="cursor-pointer text-sm font-medium text-slate-700">
-                Your own sign-in client (needed for Google)
-              </summary>
-              <p className="mt-2 text-sm text-slate-600">
-                Some apps, such as Google, only accept a client you register with them. Create one there
-                with this return address, then enter its details:{" "}
-                <code className="break-all rounded bg-slate-100 px-1">{`${hubOrigin()}${OAUTH_CALLBACK_PATH}`}</code>
-              </p>
-              <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                <div>
-                  <label className="label" htmlFor="mcp-client-id">
-                    Client ID
-                  </label>
-                  <input id="mcp-client-id" name="client_id" autoComplete="off" className="input font-mono" />
-                </div>
-                <div>
-                  <label className="label" htmlFor="mcp-client-secret">
-                    Client secret
-                  </label>
-                  <input id="mcp-client-secret" name="client_secret" type="password" autoComplete="off" className="input font-mono" />
-                </div>
-                <div className="sm:col-span-2">
-                  <label className="label" htmlFor="mcp-scope">
-                    Scopes <span className="font-normal text-slate-400">(space-separated, if the app asks for them)</span>
-                  </label>
-                  <input id="mcp-scope" name="scope" autoComplete="off" className="input font-mono" />
-                </div>
-              </div>
-            </details>
-            <div className="sm:col-span-2">
-              <button className="btn">{isAdmin ? "Connect" : "Send for approval"}</button>
-            </div>
-          </form>
+          <McpConnectForm isAdmin={isAdmin} callbackUrl={`${hubOrigin()}${OAUTH_CALLBACK_PATH}`} />
         ) : (
           mcpServers.length === 0 && (
             <div className="card py-8 text-center text-sm text-slate-500">No apps connected yet.</div>

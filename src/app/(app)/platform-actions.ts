@@ -285,6 +285,26 @@ export async function reviewConnection(formData: FormData) {
 
 // Apps connected over MCP ----------------------------------------------------------
 
+/**
+ * Supabase's MCP server can run SQL, so a connection to it must stay read-only, be limited to
+ * one project, and never be the hub's own database, where it would bypass the hub's rules.
+ */
+function checkSupabaseMcp(address: string): string | null {
+  let url: URL;
+  try {
+    url = new URL(address);
+  } catch {
+    return null;
+  }
+  if (url.hostname !== "mcp.supabase.com") return null;
+  const ref = url.searchParams.get("project_ref") ?? "";
+  if (url.searchParams.get("read_only") !== "true") return "A Supabase connection must keep read_only=true in its address.";
+  if (!/^[a-z0-9]{10,40}$/.test(ref)) return "Add the Supabase project's ID after project_ref= in the address.";
+  const hubRef = new URL(process.env.NEXT_PUBLIC_SUPABASE_URL ?? "https://none").hostname.split(".")[0];
+  if (ref === hubRef) return "That is the hub's own database. Connect a different Supabase project.";
+  return null;
+}
+
 export async function addMcpServer(formData: FormData) {
   const { supabase, user, profile } = await requireCapability("integrations.request", "/integrations");
   const isAdmin = can(profile, "integrations.manage");
@@ -300,6 +320,8 @@ export async function addMcpServer(formData: FormData) {
   } catch (error) {
     return back("/integrations", "error", message(error, "Check the web address."));
   }
+  const supabaseProblem = checkSupabaseMcp(url);
+  if (supabaseProblem) back("/integrations", "error", supabaseProblem);
   if ((key || authType === "oauth") && !secretsAvailable()) back("/integrations", "error", SECRETS_SETUP_MESSAGE);
 
   const { data, error } = await supabase
