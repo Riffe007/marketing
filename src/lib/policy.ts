@@ -50,7 +50,8 @@ export type Capability =
   | "activity.view"
   | "automations.manage"
   | "users.manage"
-  | "agent.edit";
+  | "agent.edit"
+  | "campaigns.edit";
 
 /** `resource` is the thing being acted on, when the answer depends on its owner. */
 export function can(actor: Actor, capability: Capability, resource?: { ownerId?: string | null }) {
@@ -77,6 +78,10 @@ export function can(actor: Actor, capability: Capability, resource?: { ownerId?:
       // Industry averages move over time, so the whole team keeps them current. Changes are recorded.
       return hasRole(actor, "advisor");
     case "agent.edit":
+      return resource?.ownerId === actor.id || hasRole(actor, "admin");
+    case "campaigns.edit":
+      // Mirrors the "campaigns: owner or admin update/delete" policies. Managers and the
+      // board can still add their own pieces to someone else's campaign, but not change it.
       return resource?.ownerId === actor.id || hasRole(actor, "admin");
   }
 }

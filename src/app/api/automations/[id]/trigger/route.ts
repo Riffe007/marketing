@@ -1,6 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 import { after, NextResponse } from "next/server";
-import { claimOccasion, runAutomation, todayIn, type Automation } from "@/lib/automations";
+import { claimOccasion, occasionFrom, runAutomation, todayIn, type Automation } from "@/lib/automations";
 import { getSecret } from "@/lib/secrets";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -41,17 +41,16 @@ export async function POST(request: Request, { params }: RouteContext<"/api/auto
     if (/^\w+$/.test(name) && (typeof value === "string" || typeof value === "number")) vars[name] = String(value).slice(0, 500);
   }
 
-  const today = todayIn();
-  const template = automation.campaign_template;
-  const day = (offset: number) => new Date(new Date(`${today}T00:00:00Z`).getTime() + offset * 86400000).toISOString().slice(0, 10);
-  const startIn = Math.max(0, template.start_in_days ?? 0);
-  const occasion = {
-    key: typeof body.id === "string" || typeof body.id === "number" ? `event:${body.id}` : `call:${Date.now()}`,
-    start: day(startIn),
-    end: day(startIn + Math.max(1, template.length_days ?? 14) - 1),
-    vars: { year: today.slice(0, 4), ...vars },
-  };
-  const runId = await claimOccasion(db, automation.id, occasion.key);
+  // {month}, {year} and {date} as for every other trigger; values the tool sends take precedence.
+  const runKey = typeof body.id === "string" || typeof body.id === "number" ? `event:${body.id}` : `call:${Date.now()}`;
+  const occasion = occasionFrom(automation, todayIn(), runKey, vars);
+  let runId: number | null;
+  try {
+    runId = await claimOccasion(db, automation.id, occasion.key);
+  } catch {
+    return NextResponse.json({ error: "Could not start the automation. Try again shortly." }, { status: 500 });
+  }
+  // A failed run with the same id is tried again (up to a limit); a finished one is not.
   if (runId === null) return NextResponse.json({ created: false, reason: "Already handled" });
 
   after(() => runAutomation(db, automation, occasion, runId));

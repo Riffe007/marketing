@@ -42,17 +42,27 @@ export async function createCampaign(formData: FormData) {
 }
 
 export async function updateCampaign(formData: FormData) {
-  const { supabase } = await requireProfile();
+  const { supabase, profile } = await requireProfile();
   const id = text(formData, "id");
   const intent = text(formData, "intent");
 
+  const { data: campaign } = await supabase.from("campaigns").select("owner_id").eq("id", id).maybeSingle();
+  if (!campaign) return back("/campaigns", "error", "That campaign no longer exists.");
+  // The database would quietly ignore the change, so say why up front.
+  if (!can(profile, "campaigns.edit", { ownerId: campaign.owner_id })) {
+    return back(`/campaigns/${id}`, "error", "Only the person who made this campaign, or an admin, can change it.");
+  }
+
   if (intent === "delete") {
-    await supabase.from("campaigns").delete().eq("id", id);
+    // .select() returns the deleted rows, so a change the database refused shows as an error.
+    const { data, error } = await supabase.from("campaigns").delete().eq("id", id).select("id");
+    if (error || !data?.length) return back(`/campaigns/${id}`, "error", error?.message ?? "The campaign could not be deleted.");
     revalidatePath("/campaigns");
     redirect("/campaigns");
   }
   if (["planning", "active", "done"].includes(intent)) {
-    await supabase.from("campaigns").update({ status: intent }).eq("id", id);
+    const { data, error } = await supabase.from("campaigns").update({ status: intent }).eq("id", id).select("id");
+    if (error || !data?.length) return back(`/campaigns/${id}`, "error", error?.message ?? "The campaign could not be updated.");
   }
   revalidatePath(`/campaigns/${id}`);
 }
