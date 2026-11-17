@@ -7,6 +7,7 @@ import { CHANNEL_IDS } from "@/lib/channels";
 import { chunkText, embed } from "@/lib/kb";
 import { MEDIA_BUCKET } from "@/lib/media";
 import { audit, can } from "@/lib/policy";
+import { readWebPage } from "@/lib/web-page";
 
 type Result = { error?: string; id?: string };
 
@@ -136,6 +137,36 @@ export async function updateProfile(formData: FormData) {
 
 // Knowledge base -----------------------------------------------------------
 
+type Supabase = Awaited<ReturnType<typeof requireProfile>>["supabase"];
+
+/** Splits, embeds and stores one document. Returns an error message, or null when it was stored. */
+async function storeDocument(supabase: Supabase, title: string, text: string): Promise<string | null> {
+  const chunks = chunkText(text);
+  let vectors: number[][];
+  try {
+    vectors = await embed(supabase, chunks);
+  } catch (error) {
+    console.error("Embedding failed", error);
+    return error instanceof Error ? error.message : "Could not process the document.";
+  }
+
+  const { data: doc, error: docError } = await supabase
+    .from("kb_documents")
+    .insert({ title: title.slice(0, 200) })
+    .select("id")
+    .single();
+  if (docError || !doc) return docError?.message ?? "Could not save the document.";
+
+  const { error: chunkError } = await supabase.from("kb_chunks").insert(
+    chunks.map((content, i) => ({ document_id: doc.id, content, embedding: vectors[i] })),
+  );
+  if (chunkError) {
+    await supabase.from("kb_documents").delete().eq("id", doc.id);
+    return chunkError.message;
+  }
+  return null;
+}
+
 export async function addKnowledge(formData: FormData) {
   const { supabase, profile } = await requireProfile();
   const fail = (message: string) => redirect(`/knowledge?error=${encodeURIComponent(message)}`);
@@ -157,31 +188,49 @@ export async function addKnowledge(formData: FormData) {
   if (!title) fail("Give the document a title.");
   if (text.length < 40) fail("Add some text or choose a file.");
 
-  const chunks = chunkText(text);
-  let vectors: number[][];
-  try {
-    vectors = await embed(supabase, chunks);
-  } catch (error) {
-    console.error("Embedding failed", error);
-    return fail(error instanceof Error ? error.message : "Could not process the document.");
-  }
-
-  const { data: doc, error: docError } = await supabase
-    .from("kb_documents")
-    .insert({ title: title.slice(0, 200) })
-    .select("id")
-    .single();
-  if (docError || !doc) return fail(docError?.message ?? "Could not save the document.");
-
-  const { error: chunkError } = await supabase.from("kb_chunks").insert(
-    chunks.map((content, i) => ({ document_id: doc.id, content, embedding: vectors[i] })),
-  );
-  if (chunkError) {
-    await supabase.from("kb_documents").delete().eq("id", doc.id);
-    fail(chunkError.message);
-  }
+  const problem = await storeDocument(supabase, title, text);
+  if (problem) fail(problem);
 
   revalidatePath("/knowledge");
+  redirect("/knowledge?added=1");
+}
+
+/**
+ * Imports public web pages, one per line. A page imported before is replaced, so importing
+ * again keeps the knowledge base in step with the website.
+ */
+export async function importWebPages(formData: FormData) {
+  const { supabase, profile, user } = await requireProfile();
+  const fail = (message: string) => redirect(`/knowledge?error=${encodeURIComponent(message)}`);
+  if (!can(profile, "knowledge.manage")) fail("Only admins can add to the knowledge base.");
+
+  const addresses = [...new Set(String(formData.get("urls") ?? "").split(/\s+/).map((u) => u.trim()).filter(Boolean))];
+  if (!addresses.length) fail("Add at least one web address.");
+  if (addresses.length > 20) fail("Import up to 20 pages at a time.");
+
+  const done: string[] = [];
+  const failed: string[] = [];
+  // One at a time, so a site is not hit with many requests at once.
+  for (const address of addresses) {
+    try {
+      const page = await readWebPage(address);
+      if (page.text.length < 80) throw new Error("it has almost no text");
+      const url = new URL(address);
+      const title = `${page.title || url.pathname} (${url.hostname}${url.pathname.replace(/\/$/, "")})`.slice(0, 200);
+      await supabase.from("kb_documents").delete().eq("title", title);
+      const problem = await storeDocument(supabase, title, `Source: ${address}\nImported: ${new Date().toISOString().slice(0, 10)}\n\n${page.text}`);
+      if (problem) throw new Error(problem);
+      done.push(address);
+    } catch (error) {
+      failed.push(`${address} (${error instanceof Error ? error.message : "could not be read"})`);
+    }
+  }
+  void audit(supabase, { actorId: user.id, type: "knowledge.imported", detail: { done, failed } });
+
+  revalidatePath("/knowledge");
+  if (failed.length) {
+    fail(`Imported ${done.length} of ${addresses.length}. Not imported: ${failed.join("; ")}`);
+  }
   redirect("/knowledge?added=1");
 }
 

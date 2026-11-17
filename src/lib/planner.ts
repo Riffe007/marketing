@@ -4,6 +4,7 @@ import { CHANNELS, CHANNEL_IDS } from "@/lib/channels";
 import { retrieveContext, type KbMatch } from "@/lib/kb";
 import { resolveModel } from "@/lib/models";
 import { audit, recordUsage, reviewOutgoingText } from "@/lib/policy";
+import { MARKETING_PLAYBOOK } from "@/lib/playbook";
 import { SAVI_RULES, advisorBlock } from "@/lib/prompt";
 import { loadPieces } from "@/lib/report-data";
 import { reach, topPieces } from "@/lib/reports";
@@ -66,7 +67,7 @@ export async function planCampaign(
     messages: [
       {
         role: "system",
-        content: `${SAVI_RULES}\n\nYou are planning a marketing campaign plan. Reply with JSON only, in the form {"pieces":[{"channel":"...","title":"...","body":"...","day":1}]}.`,
+        content: `${SAVI_RULES}\n\n${MARKETING_PLAYBOOK}\n\nYou are planning a marketing campaign plan. Reply with JSON only, in the form {"pieces":[{"channel":"...","title":"...","body":"...","day":1}]}.`,
       },
       {
         role: "user",
