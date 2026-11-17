@@ -67,10 +67,21 @@ const baseVars = (day: string) => ({
   date: longDate.format(asDate(day)),
 });
 
+/**
+ * An occasion dated from `today` by the template's start and length, with the
+ * {month}, {year} and {date} of its first day. Scheduled, manual and webhook
+ * runs all date their campaigns this way; `extra` adds or overrides variables.
+ */
+export function occasionFrom(automation: Automation, today: string, key: string, extra: Record<string, string> = {}): Occasion {
+  const template = automation.campaign_template;
+  const start = addDays(today, Math.max(0, template.start_in_days ?? 0));
+  const length = Math.max(1, template.length_days ?? 14);
+  return { key, start, end: addDays(start, length - 1), vars: { ...baseVars(start), ...extra } };
+}
+
 /** The occasions due on `today`. Pure, so the schedule logic can be reasoned about and tested on its own. */
 export function occasionsDue(automation: Automation, today: string): Occasion[] {
-  const { trigger_type: type, trigger_config: config, campaign_template: template } = automation;
-  const length = Math.max(1, template.length_days ?? 14);
+  const { trigger_type: type, trigger_config: config } = automation;
 
   if (type === "weekly" || type === "monthly") {
     const date = asDate(today);
@@ -80,8 +91,7 @@ export function occasionsDue(automation: Automation, today: string): Occasion[] 
         ? date.getUTCDay() === (config.weekday ?? 1)
         : date.getUTCDate() === Math.min(config.day ?? 1, lastDay);
     if (!due) return [];
-    const start = addDays(today, Math.max(0, template.start_in_days ?? 0));
-    return [{ key: today, start, end: addDays(start, length - 1), vars: baseVars(start) }];
+    return [occasionFrom(automation, today, today)];
   }
 
   if (type === "observance") {
@@ -124,42 +134,73 @@ export type RunResult = { status: "done" | "failed" | "skipped"; campaignId?: st
 /** A run still "running" after this long was cut off (the server stopped it) and may be retried. */
 const STALE_RUN_MS = 15 * 60 * 1000;
 
+/** How many times one occasion is tried in all before it is left as failed. */
+export const MAX_ATTEMPTS = 3;
+
+/** How far back the timer looks for failed scheduled runs to try again. */
+const RETRY_WINDOW_DAYS = 7;
+
 /**
  * Claims an occasion so it is only acted on once, even if two runs overlap.
  * Returns the run's id, or null when it has already been handled. A run that
- * was cut off part-way is reclaimed, and the half-made campaign it left removed.
+ * failed, or was cut off part-way, is reclaimed (up to MAX_ATTEMPTS tries in
+ * all) and the half-made campaign it left removed. A run that succeeded is
+ * never claimed again. Throws when the database gives an error, so the caller
+ * reports it instead of treating the occasion as already handled.
  */
 export async function claimOccasion(db: SupabaseClient, automationId: string, key: string): Promise<number | null> {
-  const { data: run } = await db
+  const { data: run, error: insertError } = await db
     .from("automation_runs")
     .insert({ automation_id: automationId, run_key: key })
     .select("id")
     .single();
   if (run) return run.id;
+  // 23505 means this occasion already has a run. Anything else is a real failure.
+  if (insertError?.code !== "23505") claimFailed(automationId, key, insertError?.message);
 
-  const { data: stale } = await db
+  const { data: existing, error: readError } = await db
     .from("automation_runs")
-    .select("id, campaign_id")
+    .select("id, status, at, attempts, campaign_id")
     .eq("automation_id", automationId)
     .eq("run_key", key)
-    .eq("status", "running")
-    .lt("at", new Date(Date.now() - STALE_RUN_MS).toISOString())
     .maybeSingle();
-  if (!stale) return null;
-  const { data: reclaimed } = await db
+  if (readError) claimFailed(automationId, key, readError.message);
+  if (!existing) return null;
+  const cutOff = existing.status === "running" && new Date(existing.at).getTime() < Date.now() - STALE_RUN_MS;
+  if (existing.status !== "failed" && !cutOff) return null;
+  if (existing.attempts >= MAX_ATTEMPTS) {
+    // Out of tries: a run that was cut off is shown as failed rather than running for ever.
+    if (cutOff) {
+      await db
+        .from("automation_runs")
+        .update({ status: "failed", error: `Stopped part-way ${MAX_ATTEMPTS} times; not tried again.` })
+        .eq("id", existing.id)
+        .eq("status", "running");
+    }
+    return null;
+  }
+
+  // Matching on status and attempts means only one of two overlapping runs gets it.
+  const { data: reclaimed, error: updateError } = await db
     .from("automation_runs")
-    .update({ at: new Date().toISOString(), campaign_id: null })
-    .eq("id", stale.id)
-    .eq("status", "running")
-    .lt("at", new Date(Date.now() - STALE_RUN_MS).toISOString())
+    .update({ status: "running", at: new Date().toISOString(), attempts: existing.attempts + 1, campaign_id: null, error: null })
+    .eq("id", existing.id)
+    .eq("status", existing.status)
+    .eq("attempts", existing.attempts)
     .select("id")
     .maybeSingle();
+  if (updateError) claimFailed(automationId, key, updateError.message);
   if (!reclaimed) return null;
-  if (stale.campaign_id) {
-    await db.from("content_items").delete().eq("campaign_id", stale.campaign_id).in("status", ["draft", "in_review"]);
-    await db.from("campaigns").delete().eq("id", stale.campaign_id);
+  if (existing.campaign_id) {
+    await db.from("content_items").delete().eq("campaign_id", existing.campaign_id).in("status", ["draft", "in_review"]);
+    await db.from("campaigns").delete().eq("id", existing.campaign_id);
   }
   return reclaimed.id;
+}
+
+function claimFailed(automationId: string, key: string, message = "no reply from the database"): never {
+  console.error(`[automations] could not claim occasion "${key}" of automation ${automationId}: ${message}`);
+  throw new Error(`The automation could not be started: ${message}`);
 }
 
 /**
@@ -174,8 +215,16 @@ export async function runAutomation(
   occasion: Occasion,
   runId?: number,
 ): Promise<RunResult> {
-  const id = runId ?? (await claimOccasion(db, automation.id, occasion.key));
-  if (id === null) return { status: "skipped" };
+  let claimed = runId ?? null;
+  if (claimed === null) {
+    try {
+      claimed = await claimOccasion(db, automation.id, occasion.key);
+    } catch (error) {
+      return { status: "failed", error: error instanceof Error ? error.message : "The automation could not be started." };
+    }
+    if (claimed === null) return { status: "skipped" };
+  }
+  const id = claimed;
 
   const finish = async (result: RunResult) => {
     await db
@@ -233,10 +282,35 @@ export async function runAutomation(
   }
 }
 
-/** Every enabled automation's occasions due today. The timer runs each one separately. */
+/**
+ * Every enabled automation's occasions due today, plus recent scheduled runs
+ * that failed and have tries left. The timer runs each one separately.
+ * Observances stay due until their day, so they come round again anyway; a
+ * failed weekly or monthly occasion is retried under its original key, dated
+ * from today. (A webhook run is retried when the tool sends the same id again.)
+ */
 export async function dueOccasions(db: SupabaseClient, today = todayIn()) {
-  const { data } = await db.from("automations").select("*").eq("enabled", true);
-  return ((data ?? []) as Automation[]).flatMap((automation) =>
+  const [{ data, error }, { data: failed, error: failedError }] = await Promise.all([
+    db.from("automations").select("*").eq("enabled", true),
+    db
+      .from("automation_runs")
+      .select("automation_id, run_key")
+      .eq("status", "failed")
+      .lt("attempts", MAX_ATTEMPTS)
+      .gte("at", new Date(asDate(today).getTime() - RETRY_WINDOW_DAYS * 86400000).toISOString()),
+  ]);
+  if (error) console.error("[automations] could not load automations", error.message);
+  if (failedError) console.error("[automations] could not load failed runs to retry", failedError.message);
+
+  const automations = (data ?? []) as Automation[];
+  const due = automations.flatMap((automation) =>
     occasionsDue(automation, today).map((occasion) => ({ automation, occasion })),
   );
+  for (const run of failed ?? []) {
+    const automation = automations.find((a) => a.id === run.automation_id);
+    if (automation?.trigger_type !== "weekly" && automation?.trigger_type !== "monthly") continue;
+    if (due.some((d) => d.automation.id === automation.id && d.occasion.key === run.run_key)) continue;
+    due.push({ automation, occasion: occasionFrom(automation, today, run.run_key) });
+  }
+  return due;
 }

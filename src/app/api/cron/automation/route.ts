@@ -20,7 +20,12 @@ export async function POST(request: Request) {
   const automation = data as Automation | null;
   if (!automation) return NextResponse.json({ started: false });
 
-  const runId = await claimOccasion(db, automation.id, occasion.key);
+  let runId: number | null;
+  try {
+    runId = await claimOccasion(db, automation.id, occasion.key);
+  } catch (error) {
+    return NextResponse.json({ error: error instanceof Error ? error.message : "Could not start" }, { status: 500 });
+  }
   if (runId === null) return NextResponse.json({ started: false });
   after(() => runAutomation(db, automation, occasion, runId));
   return NextResponse.json({ started: true }, { status: 202 });

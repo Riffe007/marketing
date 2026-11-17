@@ -32,7 +32,9 @@ export default async function CampaignPage({ params, searchParams }: PageProps<"
     .order("scheduled_for", { ascending: true, nullsFirst: false });
   const { data: sites } = await supabase.from("sites").select("id, name, status").eq("campaign_id", id);
 
-  const canEdit = campaign.owner_id === profile.id || can(profile, "content.viewAll");
+  // Adding pieces is open to the owner and to oversight roles; changing or deleting the campaign itself is not.
+  const canContribute = campaign.owner_id === profile.id || can(profile, "content.viewAll");
+  const canEdit = can(profile, "campaigns.edit", { ownerId: campaign.owner_id });
   const myDrafts = (pieces ?? []).filter((p) => p.user_id === profile.id && p.status === "draft").length;
   const counts = (status: string) => (pieces ?? []).filter((p) => p.status === status).length;
 
@@ -88,7 +90,7 @@ export default async function CampaignPage({ params, searchParams }: PageProps<"
               </div>
             ))}
           </dl>
-          {canEdit && (
+          {canContribute && (
             <div className="space-y-3 border-t border-slate-200 pt-3">
               <PlanButton campaignId={campaign.id} hasPieces={Boolean(pieces?.length)} />
               <div className="flex flex-wrap gap-2">
@@ -99,22 +101,24 @@ export default async function CampaignPage({ params, searchParams }: PageProps<"
                   Build a page
                 </Link>
               </div>
-              <form action={updateCampaign} className="flex flex-wrap gap-2">
-                <input type="hidden" name="id" value={campaign.id} />
-                {campaign.status !== "active" && (
-                  <button className="btn-secondary" name="intent" value="active">
-                    Mark active
+              {canEdit && (
+                <form action={updateCampaign} className="flex flex-wrap gap-2">
+                  <input type="hidden" name="id" value={campaign.id} />
+                  {campaign.status !== "active" && (
+                    <button className="btn-secondary" name="intent" value="active">
+                      Mark active
+                    </button>
+                  )}
+                  {campaign.status !== "done" && (
+                    <button className="btn-secondary" name="intent" value="done">
+                      Mark done
+                    </button>
+                  )}
+                  <button className="btn-danger ml-auto" name="intent" value="delete">
+                    Delete
                   </button>
-                )}
-                {campaign.status !== "done" && (
-                  <button className="btn-secondary" name="intent" value="done">
-                    Mark done
-                  </button>
-                )}
-                <button className="btn-danger ml-auto" name="intent" value="delete">
-                  Delete
-                </button>
-              </form>
+                </form>
+              )}
             </div>
           )}
         </aside>
