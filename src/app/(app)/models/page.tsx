@@ -3,7 +3,6 @@ import { requireProfile } from "@/lib/auth";
 import Link from "next/link";
 import { MODEL_KINDS, ROLE_GROUPS, accessSummary, listModels, listProvidersWithStatus } from "@/lib/models";
 import { ROLES, can } from "@/lib/policy";
-import { getSettings } from "@/lib/settings";
 import { SECRETS_SETUP_MESSAGE, secretsAvailable } from "@/lib/secrets";
 import { addModel, updateModel, updateProvider } from "../platform-actions";
 import { ProviderForm } from "./model-form";
@@ -18,14 +17,14 @@ export default async function ModelsPage({ searchParams }: PageProps<"/models">)
   const { supabase, profile } = await requireProfile();
   const { ok, error } = await searchParams;
   const isAdmin = can(profile, "models.manage");
-  const [allProviders, allModels, people, settings] = await Promise.all([
+  const [allProviders, allModels, people] = await Promise.all([
     listProvidersWithStatus(supabase),
     listModels(supabase),
     isAdmin
-      ? supabase.from("profiles").select("id, full_name, email").eq("active", true).order("full_name")
-      : Promise.resolve({ data: [] as { id: string; full_name: string | null; email: string }[] }),
-    getSettings(),
+      ? supabase.from("profiles").select("id, full_name, email, ai_key_mode").eq("active", true).order("full_name")
+      : Promise.resolve({ data: [] as { id: string; full_name: string | null; email: string; ai_key_mode: string }[] }),
   ]);
+  const individuals = (people.data ?? []).filter((p) => p.ai_key_mode === "individual");
   // Shared accounts are managed here; personal ones only listed, so an admin can remove them.
   const providers = allProviders.filter((p) => !p.owner_id);
   const personal = allProviders.filter((p) => p.owner_id);
@@ -113,16 +112,32 @@ export default async function ModelsPage({ searchParams }: PageProps<"/models">)
 
           {isAdmin && (
             <section className="card">
-              <h2 className="font-semibold text-brand">Personal AI keys</h2>
+              <h2 className="font-semibold text-brand">People on their own key</h2>
               <p className="mt-1 text-sm text-slate-600">
-                {settings.personalAiKeys
-                  ? "On: people may add their own key on their profile, for their own use and billed to them."
-                  : "Off: only the shared accounts above are used."}{" "}
-                <Link href="/settings" className="underline">
-                  Change this in Settings
-                </Link>
-                .
+                Everyone uses the shared accounts above unless an admin moves them to their own key on the{" "}
+                <Link href="/users" className="underline">
+                  People
+                </Link>{" "}
+                screen. They then add their own key on their profile, use only that, and are billed for it.
+                You can remove their accounts here, but not read or change them.
               </p>
+              {individuals.length === 0 ? (
+                <p className="mt-3 text-sm text-slate-500">Nobody is on their own key.</p>
+              ) : (
+                <ul className="mt-3 flex flex-wrap gap-2 text-sm">
+                  {individuals.map((person) => {
+                    const hasKey = personal.some((p) => p.owner_id === person.id && p.keySource === "hub");
+                    return (
+                      <li key={person.id} className="rounded-full bg-slate-100 px-2.5 py-0.5 text-slate-700">
+                        {person.full_name || person.email}
+                        <span className={hasKey ? "text-emerald-700" : "text-amber-700"}>
+                          {hasKey ? " · key added" : " · no key yet, so their AI requests stop"}
+                        </span>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
               {personal.length > 0 && (
                 <ul className="mt-3 divide-y divide-slate-200">
                   {personal.map((provider) => (
@@ -132,7 +147,7 @@ export default async function ModelsPage({ searchParams }: PageProps<"/models">)
                         <p className="text-xs text-slate-500">
                           {names.get(provider.owner_id ?? "") ?? "A former member"} ·{" "}
                           {allModels.filter((m) => m.provider_id === provider.id).length} model(s)
-                          {!settings.personalAiKeys && " · not in use while personal keys are off"}
+                          {!individuals.some((p) => p.id === provider.owner_id) && " · not in use: they are on shared accounts"}
                         </p>
                       </div>
                       <form action={updateProvider}>

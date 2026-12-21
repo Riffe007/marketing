@@ -6,10 +6,10 @@ describe("hub settings", () => {
 
   it("use what an admin saved over the environment", () => {
     const s = resolveSettings(
-      { hub_url: "https://hub.savivets.org", allowed_email_domains: ["savivets.org"], ai_daily_request_limit: 0, ai_daily_media_limit: 5, personal_ai_keys: true },
+      { hub_url: "https://hub.savivets.org", allowed_email_domains: ["savivets.org"], ai_daily_request_limit: 0, ai_daily_media_limit: 5 },
       { ALLOWED_EMAIL_DOMAINS: "other.org", AI_DAILY_REQUEST_LIMIT: "10" },
     );
-    expect(s).toEqual({ hubUrl: "https://hub.savivets.org", allowedEmailDomains: ["savivets.org"], aiDailyRequestLimit: 0, aiDailyMediaLimit: 5, personalAiKeys: true });
+    expect(s).toEqual({ hubUrl: "https://hub.savivets.org", allowedEmailDomains: ["savivets.org"], aiDailyRequestLimit: 0, aiDailyMediaLimit: 5 });
   });
 
   it("fall back to the environment, then to the defaults", () => {
@@ -18,7 +18,6 @@ describe("hub settings", () => {
       allowedEmailDomains: ["savivets.org", "x.org"],
       aiDailyRequestLimit: 300,
       aiDailyMediaLimit: 12,
-      personalAiKeys: false,
     });
     expect(resolveSettings(null, {}).aiDailyRequestLimit).toBe(300);
     expect(resolveSettings(null, { AI_DAILY_REQUEST_LIMIT: "lots" }).aiDailyRequestLimit).toBe(300);

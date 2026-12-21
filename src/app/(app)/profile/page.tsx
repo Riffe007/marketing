@@ -1,6 +1,5 @@
 import { requireProfile } from "@/lib/auth";
 import { MODEL_KINDS, listModels, listProvidersWithStatus } from "@/lib/models";
-import { getSettings } from "@/lib/settings";
 import { updateProfile } from "../actions";
 import { ProviderForm } from "../models/model-form";
 import {
@@ -13,7 +12,7 @@ import {
 export default async function ProfilePage({ searchParams }: PageProps<"/profile">) {
   const { supabase, profile } = await requireProfile();
   const { saved, saved_ai, error, welcome } = await searchParams;
-  const settings = await getSettings();
+  const individual = profile.ai_key_mode === "individual";
   const [providers, models] = await Promise.all([listProvidersWithStatus(supabase), listModels(supabase)]);
   const mine = providers.filter((p) => p.owner_id === profile.id);
   const myModels = models.filter((m) => m.llm_providers.owner_id === profile.id);
@@ -97,14 +96,16 @@ export default async function ProfilePage({ searchParams }: PageProps<"/profile"
         <button className="btn">Save profile</button>
       </form>
 
-      {(settings.personalAiKeys || mine.length > 0) && (
+      {(individual || mine.length > 0) && (
         <section id="ai-keys" className="space-y-4">
           <div>
-            <h2 className="text-lg font-semibold text-brand">Your own AI keys</h2>
+            <h2 className="text-lg font-semibold text-brand">Your own AI key</h2>
             <p className="mt-1 text-sm text-slate-600">
-              {settings.personalAiKeys
-                ? "Optional. SAVI's shared AI accounts work without this. Add your own key to use your own account: only you can use it, it is billed to you, and its models show as \"(your key)\" in every model list."
-                : "An admin has turned personal keys off, so the accounts below are not used. You can still remove them."}
+              {individual
+                ? mine.length
+                  ? "An admin has set you up to use your own AI account instead of SAVI's. Your writing, chat, agents and media all use the key below, billed to you. Admins cannot see it."
+                  : "An admin has set you up to use your own AI account instead of SAVI's. Add your key below: until you do, the AI features will not work for you."
+                : "You are back on SAVI's shared AI accounts, so the accounts below are no longer used. You can remove them."}
             </p>
           </div>
 
@@ -127,7 +128,7 @@ export default async function ProfilePage({ searchParams }: PageProps<"/profile"
                           <span className="text-xs text-slate-500">
                             {MODEL_KINDS.find((k) => k.id === model.kind)?.label}
                           </span>
-                          {settings.personalAiKeys && (
+                          {individual && (
                             <form action={removePersonalModel} className="ml-auto">
                               <input type="hidden" name="model" value={model.id} />
                               <button className="text-xs text-slate-500 underline">Remove</button>
@@ -138,7 +139,7 @@ export default async function ProfilePage({ searchParams }: PageProps<"/profile"
                   </ul>
                   <form action={updatePersonalProvider} className="flex flex-wrap items-center gap-2">
                     <input type="hidden" name="id" value={provider.id} />
-                    {settings.personalAiKeys && (
+                    {individual && (
                       <>
                         <input
                           name="api_key"
@@ -160,7 +161,7 @@ export default async function ProfilePage({ searchParams }: PageProps<"/profile"
                       Remove account
                     </button>
                   </form>
-                  {settings.personalAiKeys && (
+                  {individual && (
                     <form action={addPersonalModel} className="flex flex-wrap items-end gap-2">
                       <input type="hidden" name="id" value={provider.id} />
                       <input
@@ -185,7 +186,7 @@ export default async function ProfilePage({ searchParams }: PageProps<"/profile"
             </ul>
           )}
 
-          {settings.personalAiKeys && <ProviderForm action={addPersonalProvider} personal />}
+          {individual && <ProviderForm action={addPersonalProvider} personal />}
         </section>
       )}
     </div>

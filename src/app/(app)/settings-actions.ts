@@ -39,13 +39,12 @@ export async function saveSettings(formData: FormData) {
       allowed_email_domains: domains,
       ai_daily_request_limit: requests,
       ai_daily_media_limit: media,
-      personal_ai_keys: formData.get("personal_ai_keys") === "on",
       updated_at: new Date().toISOString(),
       updated_by: user.id,
     })
     .eq("id", true);
   if (error) back("error", `The settings could not be saved: ${error.message}`);
-  void audit(supabase, { actorId: user.id, type: "settings.changed", detail: { domains, requests, media, personalAiKeys: formData.get("personal_ai_keys") === "on" } });
+  void audit(supabase, { actorId: user.id, type: "settings.changed", detail: { domains, requests, media } });
   revalidatePath("/settings");
   back("ok", "Settings saved. They apply straight away.");
 }

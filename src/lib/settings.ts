@@ -12,8 +12,6 @@ export type HubSettings = {
   allowedEmailDomains: string[];
   aiDailyRequestLimit: number;
   aiDailyMediaLimit: number;
-  /** Whether people may add their own AI keys for their own use. */
-  personalAiKeys: boolean;
 };
 
 type Row = {
@@ -21,7 +19,6 @@ type Row = {
   allowed_email_domains: string[] | null;
   ai_daily_request_limit: number | null;
   ai_daily_media_limit: number | null;
-  personal_ai_keys?: boolean | null;
 };
 
 const envNumber = (value: string | undefined, fallback: number) => {
@@ -39,7 +36,6 @@ export function resolveSettings(row: Row | null, env: Record<string, string | un
     allowedEmailDomains: row?.allowed_email_domains?.length ? row.allowed_email_domains : envDomains,
     aiDailyRequestLimit: row?.ai_daily_request_limit ?? envNumber(env.AI_DAILY_REQUEST_LIMIT, 300),
     aiDailyMediaLimit: row?.ai_daily_media_limit ?? envNumber(env.AI_DAILY_MEDIA_LIMIT, 40),
-    personalAiKeys: row?.personal_ai_keys ?? false,
   };
 }
 
@@ -49,7 +45,7 @@ export async function getSettings(): Promise<HubSettings> {
   if (!db) return resolveSettings(null);
   const { data, error } = await db
     .from("app_settings")
-    .select("hub_url, allowed_email_domains, ai_daily_request_limit, ai_daily_media_limit, personal_ai_keys")
+    .select("hub_url, allowed_email_domains, ai_daily_request_limit, ai_daily_media_limit")
     .maybeSingle();
   if (error) console.error("[settings] could not read the hub settings", error.message);
   return resolveSettings((data as Row | null) ?? null);

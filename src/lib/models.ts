@@ -5,7 +5,6 @@ import { ClaudeChat, OpenAIChat, type ChatClient } from "@/lib/ai/chat";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Role } from "@/lib/policy";
 import { getSecret, savedSecretNames } from "@/lib/secrets";
-import { getSettings } from "@/lib/settings";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export { PROVIDER_PRESETS } from "@/lib/provider-presets";
@@ -23,19 +22,23 @@ export type ProviderRow = {
   allowed_users: string[];
 };
 
-/** Who is asking for a model: a person, or null for the hub's own background work. */
-export type ModelUser = { id: string; role: Role } | null;
+/**
+ * Who is asking for a model: a person, or null for the hub's own background work. An admin puts
+ * each person on SAVI's shared accounts or on their own key ("individual").
+ */
+export type ModelUser = { id: string; role: Role; mode: "shared" | "individual" } | null;
 
 export const isPersonal = (provider: Pick<ProviderRow, "owner_id">) => Boolean(provider.owner_id);
 
 /**
  * The same rule as the database's can_use_provider. Background work (no person) uses shared
- * accounts only. Admins may use every shared account. A personal account is its owner's alone,
- * and only while personal keys are allowed.
+ * accounts only. Someone an admin has on their own key uses only their own accounts; everyone
+ * else uses the shared ones they are allowed (admins: all of them).
  */
-export function canUseProvider(provider: ProviderRow, user: ModelUser, personalKeysAllowed: boolean): boolean {
-  if (provider.owner_id) return personalKeysAllowed && user !== null && provider.owner_id === user.id;
+export function canUseProvider(provider: ProviderRow, user: ModelUser): boolean {
+  if (provider.owner_id) return user !== null && user.mode === "individual" && provider.owner_id === user.id;
   if (!user) return true;
+  if (user.mode === "individual") return false;
   const roles = provider.allowed_roles ?? [];
   const users = provider.allowed_users ?? [];
   if (roles.length === 0 && users.length === 0) return true;
@@ -117,8 +120,14 @@ export async function listModels(
 export async function modelUser(userId: string | null): Promise<ModelUser> {
   if (!userId) return null;
   const db = createAdminClient();
-  const { data } = db ? await db.from("profiles").select("role").eq("id", userId).maybeSingle() : { data: null };
-  return { id: userId, role: ((data?.role as Role | undefined) ?? "advisor") };
+  const { data } = db
+    ? await db.from("profiles").select("role, ai_key_mode").eq("id", userId).maybeSingle()
+    : { data: null };
+  return {
+    id: userId,
+    role: (data?.role as Role | undefined) ?? "advisor",
+    mode: data?.ai_key_mode === "individual" ? "individual" : "shared",
+  };
 }
 
 /**
@@ -126,13 +135,9 @@ export async function modelUser(userId: string | null): Promise<ModelUser> {
  * ones, then their personal ones. userId null means the hub's own background work.
  */
 export async function usableModels(supabase: SupabaseClient, kind: ModelKind, userId: string | null) {
-  const [models, settings, user] = await Promise.all([
-    listModels(supabase, true, kind),
-    getSettings(),
-    modelUser(userId),
-  ]);
+  const [models, user] = await Promise.all([listModels(supabase, true, kind), modelUser(userId)]);
   return models
-    .filter((m) => canUseProvider(m.llm_providers, user, settings.personalAiKeys))
+    .filter((m) => canUseProvider(m.llm_providers, user))
     .sort((a, b) => Number(b.is_default) - Number(a.is_default) || Number(isPersonal(a.llm_providers)) - Number(isPersonal(b.llm_providers)))
     .map((m) => (isPersonal(m.llm_providers) ? { ...m, label: `${m.label} (your key)` } : m));
 }
@@ -227,7 +232,12 @@ async function pickModel(supabase: SupabaseClient, id: string | null | undefined
   const models = await usableModels(supabase, kind, userId);
   const row = (id && models.find((m) => m.id === id)) || models[0];
   if (!row) {
-    throw new Error(`No ${KIND_NAMES[kind]} model is available to you yet. An admin can add one under AI models.`);
+    const user = await modelUser(userId);
+    throw new Error(
+      user?.mode === "individual"
+        ? `You are set up to use your own AI key, and none of your accounts has a ${KIND_NAMES[kind]} model. Add one on your profile, under "Your own AI key".`
+        : `No ${KIND_NAMES[kind]} model is available to you yet. An admin can add one under AI models.`,
+    );
   }
   const apiKey = await providerKey(row.llm_providers);
   if (!apiKey) {

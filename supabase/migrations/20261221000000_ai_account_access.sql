@@ -3,12 +3,46 @@
 -- Shared accounts (owner_id null) are added by admins. An admin can limit one to some roles
 -- and/or named people; with no limits, everyone may use it. Admins may always use them.
 --
--- Personal accounts (owner_id set) hold one person's own key. Only that person may use them,
--- and only while an admin allows personal keys under Settings. They never use the server's
--- key and are never the hub's default model.
+-- Each person is on SAVI's shared accounts ('shared', the default) or on their own key
+-- ('individual'). Only an admin moves someone between the two, on the People screen. Someone
+-- on 'individual' adds their own key on their profile and uses only that: never the shared
+-- accounts. A personal account (owner_id set) is used by its owner alone, never uses the
+-- server's key and is never the hub's default model.
 
-alter table public.app_settings
-  add column personal_ai_keys boolean not null default false;
+-- People cannot update this column themselves: they may only update their name and details.
+alter table public.profiles
+  add column ai_key_mode text not null default 'shared' check (ai_key_mode in ('shared', 'individual'));
+
+create function public.my_ai_key_mode()
+returns text
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select coalesce((select ai_key_mode from public.profiles where id = auth.uid() and active), 'shared');
+$$;
+revoke all on function public.my_ai_key_mode() from public, anon;
+grant execute on function public.my_ai_key_mode() to authenticated;
+
+create function public.admin_set_ai_key_mode(target uuid, mode text)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if not public.is_admin() then
+    raise exception 'Only an admin can change how someone pays for AI.' using errcode = '42501';
+  end if;
+  if mode not in ('shared', 'individual') then
+    raise exception 'Unknown AI key setting.' using errcode = '22023';
+  end if;
+  update public.profiles set ai_key_mode = mode where id = target;
+end;
+$$;
+revoke all on function public.admin_set_ai_key_mode(uuid, text) from public, anon;
+grant execute on function public.admin_set_ai_key_mode(uuid, text) to authenticated;
 
 alter table public.llm_providers
   add column owner_id uuid references public.profiles (id) on delete cascade,
@@ -31,9 +65,8 @@ set search_path = public
 as $$
   select case
     when p_owner is not null then
-      p_owner = auth.uid()
-      and public.is_active()
-      and coalesce((select personal_ai_keys from public.app_settings limit 1), false)
+      p_owner = auth.uid() and public.my_ai_key_mode() = 'individual'
+    when public.my_ai_key_mode() = 'individual' then false
     when cardinality(p_roles) = 0 and cardinality(p_users) = 0 then true
     else auth.uid() = any (p_users)
       or exists (
@@ -64,14 +97,12 @@ create policy "providers: admin update" on public.llm_providers
 create policy "providers: admin delete" on public.llm_providers
   for delete to authenticated using (public.is_admin());
 
--- People manage their own personal accounts while personal keys are allowed.
+-- People manage their own accounts while an admin has them on their own key, and may always
+-- see and remove what they added.
 create policy "providers: own" on public.llm_providers
   for all to authenticated
   using (owner_id = auth.uid())
-  with check (
-    owner_id = auth.uid()
-    and coalesce((select personal_ai_keys from public.app_settings limit 1), false)
-  );
+  with check (owner_id = auth.uid() and public.my_ai_key_mode() = 'individual');
 
 -- Models follow their account: visible when the account is.
 drop policy "models: read" on public.llm_models;

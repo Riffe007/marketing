@@ -7,7 +7,6 @@ import { MODEL_KINDS, providerKey, providerSecret, testProviderKey, type Provide
 import { audit } from "@/lib/policy";
 import { PERSONAL_PRESETS } from "@/lib/provider-presets";
 import { SECRETS_SETUP_MESSAGE, deleteSecret, secretsAvailable, setSecret } from "@/lib/secrets";
-import { getSettings } from "@/lib/settings";
 
 /**
  * A person's own AI accounts: their key, used only for their own work. Every query runs as
@@ -20,15 +19,18 @@ const back = (kind: "error" | "ok", message: string): never =>
   redirect(`/profile?${kind === "ok" ? "saved_ai" : "error"}=${encodeURIComponent(message)}#ai-keys`);
 const message = (error: unknown, fallback: string) => (error instanceof Error ? error.message : fallback);
 
+/** Only someone an admin has put on their own key may add or change one. */
 async function personalSession() {
   const session = await requireProfile();
-  if (!(await getSettings()).personalAiKeys) back("error", "An admin has not turned on personal AI keys.");
+  if (session.profile.ai_key_mode !== "individual") {
+    back("error", "You use SAVI's shared AI accounts. An admin can move you to your own key on the People screen.");
+  }
   return session;
 }
 
 /**
- * One of the person's own accounts, or a way back with an error. Removing one is allowed even
- * while personal keys are off, so nobody is stuck with a key they want gone.
+ * One of the person's own accounts, or a way back with an error. Removing one is always allowed,
+ * so nobody is stuck with a key they want gone, even after being moved back to shared accounts.
  */
 async function ownProvider(formData: FormData, evenWhenOff = false) {
   const session = evenWhenOff ? await requireProfile() : await personalSession();
@@ -91,7 +93,7 @@ export async function addPersonalProvider(formData: FormData) {
 
   void audit(supabase, { actorId: user.id, type: "provider.personal.added", detail: { name, preset: preset.id } });
   revalidatePath("/profile");
-  back("ok", `${name} is ready. Choose it in any model list; it shows as "(your key)".`);
+  back("ok", `${name} is ready. Your AI work now uses it.`);
 }
 
 export async function updatePersonalProvider(formData: FormData) {

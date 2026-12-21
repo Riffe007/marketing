@@ -1,15 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const settings = { personalAiKeys: true };
-const roles: Record<string, string> = {};
+const people: Record<string, { role: string; ai_key_mode: string }> = {};
 
-vi.mock("@/lib/settings", () => ({ getSettings: async () => settings }));
 vi.mock("@/lib/secrets", () => ({ getSecret: async () => null, savedSecretNames: async () => new Set() }));
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
     from: () => ({
       select: () => ({
-        eq: (_: string, id: string) => ({ maybeSingle: async () => ({ data: roles[id] ? { role: roles[id] } : null }) }),
+        eq: (_: string, id: string) => ({ maybeSingle: async () => ({ data: people[id] ?? null }) }),
       }),
     }),
   }),
@@ -30,30 +28,37 @@ const provider = (over: Partial<Provider> = {}): Provider => ({
   ...over,
 });
 
-const advisor = { id: "a1", role: "advisor" as const };
-const manager = { id: "m1", role: "manager" as const };
-const admin = { id: "ad", role: "admin" as const };
+const advisor = { id: "a1", role: "advisor" as const, mode: "shared" as const };
+const manager = { id: "m1", role: "manager" as const, mode: "shared" as const };
+const admin = { id: "ad", role: "admin" as const, mode: "shared" as const };
+const onOwnKey = { ...advisor, mode: "individual" as const };
 
 describe("who may use an AI account", () => {
   it("lets everyone use a shared account with no limits, background work included", () => {
-    for (const user of [advisor, manager, admin, null]) expect(canUseProvider(provider(), user, false)).toBe(true);
+    for (const user of [advisor, manager, admin, null]) expect(canUseProvider(provider(), user)).toBe(true);
   });
 
   it("limits a shared account to its roles and people, and always admins", () => {
     const events = provider({ allowed_roles: ["manager"], allowed_users: ["a2"] });
-    expect(canUseProvider(events, manager, false)).toBe(true);
-    expect(canUseProvider(events, { id: "a2", role: "advisor" }, false)).toBe(true);
-    expect(canUseProvider(events, admin, false)).toBe(true);
-    expect(canUseProvider(events, advisor, false)).toBe(false);
+    expect(canUseProvider(events, manager)).toBe(true);
+    expect(canUseProvider(events, { id: "a2", role: "advisor", mode: "shared" })).toBe(true);
+    expect(canUseProvider(events, admin)).toBe(true);
+    expect(canUseProvider(events, advisor)).toBe(false);
   });
 
-  it("keeps a personal account to its owner, and only while personal keys are on", () => {
+  it("gives someone an admin put on their own key only their own accounts", () => {
     const mine = provider({ owner_id: "a1" });
-    expect(canUseProvider(mine, advisor, true)).toBe(true);
-    expect(canUseProvider(mine, advisor, false)).toBe(false);
-    expect(canUseProvider(mine, manager, true)).toBe(false);
-    expect(canUseProvider(mine, admin, true)).toBe(false);
-    expect(canUseProvider(mine, null, true)).toBe(false);
+    expect(canUseProvider(mine, onOwnKey)).toBe(true);
+    expect(canUseProvider(provider(), onOwnKey)).toBe(false);
+    expect(canUseProvider(provider({ owner_id: "m1" }), onOwnKey)).toBe(false);
+  });
+
+  it("never lets anyone else use a personal account, or its owner once back on shared", () => {
+    const mine = provider({ owner_id: "a1" });
+    expect(canUseProvider(mine, advisor)).toBe(false);
+    expect(canUseProvider(mine, { ...manager, mode: "individual" })).toBe(false);
+    expect(canUseProvider(mine, admin)).toBe(false);
+    expect(canUseProvider(mine, null)).toBe(false);
   });
 
   it("says who an account is open to", () => {
@@ -88,14 +93,13 @@ describe("the models offered to a person", () => {
   } as never;
 
   beforeEach(() => {
-    settings.personalAiKeys = true;
-    roles.a1 = "advisor";
-    roles.m1 = "manager";
+    people.a1 = { role: "advisor", ai_key_mode: "individual" };
+    people.m1 = { role: "manager", ai_key_mode: "shared" };
   });
 
-  it("puts the default first and the person's own keys last, labelled", async () => {
+  it("offers someone on their own key only their own models, labelled", async () => {
     const models = await usableModels(supabase, "chat", "a1");
-    expect(models.map((m) => m.label)).toEqual(["shared-1", "mine-1 (your key)"]);
+    expect(models.map((m) => m.label)).toEqual(["mine-1 (your key)"]);
   });
 
   it("offers a limited account only to those it is open to", async () => {
@@ -106,8 +110,8 @@ describe("the models offered to a person", () => {
     expect((await usableModels(supabase, "chat", null)).map((m) => m.id)).toEqual(["shared-1", "events-1"]);
   });
 
-  it("drops personal keys while they are turned off", async () => {
-    settings.personalAiKeys = false;
+  it("puts someone moved back to shared accounts on them, not their old key", async () => {
+    people.a1.ai_key_mode = "shared";
     expect((await usableModels(supabase, "chat", "a1")).map((m) => m.id)).toEqual(["shared-1"]);
   });
 });

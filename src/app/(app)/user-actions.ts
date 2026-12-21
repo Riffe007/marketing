@@ -116,3 +116,27 @@ export async function updateUser(formData: FormData) {
       : `${person.email} is now ${role === "admin" ? "an admin" : `a${role === "advisor" ? "n advisor" : " manager"}`}.`,
   );
 }
+
+/**
+ * Moves someone between SAVI's shared AI accounts and their own key. Only admins may; the
+ * database checks that too. On their own key, they add it on their profile and use nothing else.
+ */
+export async function setAiKeyMode(formData: FormData) {
+  const { supabase, user } = await requireManager();
+  const target = text(formData, "id");
+  const mode = text(formData, "mode") === "individual" ? "individual" : "shared";
+  const { data: person } = await supabase.from("profiles").select("email, ai_key_mode").eq("id", target).maybeSingle();
+  if (!person) return back("error", "That person no longer has an account.");
+  if (person.ai_key_mode === mode) return back("ok", "Nothing to change.");
+
+  const { error } = await supabase.rpc("admin_set_ai_key_mode", { target, mode });
+  if (error) return back("error", error.message);
+  void audit(supabase, { actorId: user.id, type: "user.ai_key_mode", detail: { email: person.email, mode } });
+  revalidatePath("/", "layout");
+  back(
+    "ok",
+    mode === "individual"
+      ? `${person.email} now uses their own AI key. They add it on their profile; until then, AI features will not work for them.`
+      : `${person.email} is back on SAVI's AI accounts.`,
+  );
+}

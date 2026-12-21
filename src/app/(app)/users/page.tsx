@@ -3,7 +3,7 @@ import { CopyInviteLink } from "@/components/copy-invite-link";
 import { Notice } from "@/components/notice";
 import { requireProfile } from "@/lib/auth";
 import { ROLES, ROLE_LABELS, can, type Role } from "@/lib/policy";
-import { inviteUser, resendInvite, revokeInvite, updateUser } from "../user-actions";
+import { inviteUser, resendInvite, revokeInvite, setAiKeyMode, updateUser } from "../user-actions";
 
 const day = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "America/New_York" });
 const sentDate = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZone: "America/New_York" });
@@ -22,7 +22,7 @@ export default async function UsersPage({ searchParams }: PageProps<"/users">) {
   const defaultRole = ROLES.includes(wantedRole as Role) ? (wantedRole as Role) : "advisor";
 
   const [{ data: people }, { data: invites }] = await Promise.all([
-    supabase.from("profiles").select("id, email, full_name, title, role, active, created_at, deactivated_at").order("created_at"),
+    supabase.from("profiles").select("id, email, full_name, title, role, active, created_at, deactivated_at, ai_key_mode").order("created_at"),
     supabase.from("invitations").select("email, role, created_at, sent_at").is("accepted_at", null).order("created_at", { ascending: false }),
   ]);
 
@@ -67,6 +67,19 @@ export default async function UsersPage({ searchParams }: PageProps<"/users">) {
                     ))}
                   </select>
                   <button className="btn-secondary">Save role</button>
+                </form>
+                <form action={setAiKeyMode} className="flex items-center gap-2">
+                  <input type="hidden" name="id" value={person.id} />
+                  <select
+                    name="mode"
+                    defaultValue={person.ai_key_mode}
+                    aria-label={`AI account for ${person.email}`}
+                    className="input w-auto py-1.5"
+                  >
+                    <option value="shared">SAVI&apos;s AI accounts</option>
+                    <option value="individual">Their own AI key</option>
+                  </select>
+                  <button className="btn-secondary">Save</button>
                 </form>
                 <form action={updateUser}>
                   <input type="hidden" name="id" value={person.id} />
