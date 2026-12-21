@@ -72,7 +72,7 @@ Approvers are managers and admins (`can_approve()` in the database, `content.app
 
 ## Deployment
 
-Every change merged to `main` is checked, then the production database is updated, then the app is deployed. See [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for the one-time setup.
+Every change merged to `main` is checked, then the production database is updated, then the app is deployed. See [docs/LAUNCH.md](docs/LAUNCH.md) for the launch checklist and handover, and [docs/DEPLOYMENT.md](docs/DEPLOYMENT.md) for the pipeline.
 
 ## Automated campaigns
 

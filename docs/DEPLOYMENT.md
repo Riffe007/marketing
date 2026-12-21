@@ -1,5 +1,7 @@
 # Deployment
 
+For the full launch checklist and the handover to SAVI, see [LAUNCH.md](LAUNCH.md).
+
 Every change merged to `main` goes to production automatically, in this order:
 
 1. **Checks.** Lint, unit tests, build, and every database migration applied to an empty database followed by the database tests.
@@ -80,7 +82,7 @@ Then sign up on the hub with that email. A `bootstrap` invitation needs no priva
 
 - **Migrations only go forward.** A change that removes or renames something cannot be undone by reverting the code. Write a new migration to reverse it, and take a backup first for anything destructive.
 - **Rolling back the app.** Promote the previous deployment in the Vercel dashboard. This does not roll back the database.
-- **The scheduler runs every ten minutes** (`vercel.json`, which needs a paid Vercel plan). It sends due content, starts due automations, finishes videos nobody waited for, and sends notification emails.
+- **The scheduler runs every ten minutes** from the database (pg_cron), not from Vercel. It sends due content, starts due automations, finishes videos nobody waited for, and sends notification emails. Its state is under Settings in the hub.
 - **Tool versions are pinned.** The Supabase CLI (3.7.0) and Vercel CLI (69) are pinned in the workflows, because a new major version can reject the configuration. Since Supabase CLI v3, `db push` needs `--remote` to reach the production database. Update local tools to match (`npm i -g supabase@3.7.0` or use `npx supabase@3.7.0`).
 - **No preview deployments.** Pull requests are checked but not deployed. A preview step can be added later.
 - **Browser tests are not part of the checks yet.**
