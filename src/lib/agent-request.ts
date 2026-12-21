@@ -4,8 +4,8 @@ import { runAgent, type AgentEvent, type Message, type PendingCall } from "@/lib
 import type { Profile } from "@/lib/auth";
 import { apiKeyFor } from "@/lib/custom-apis";
 import { retrieveContext, type KbMatch } from "@/lib/kb";
-import { resolveModel } from "@/lib/models";
-import { approvalsRequired, audit, charsIn, recordUsage, reviewOutgoingText } from "@/lib/policy";
+import { resolveChat } from "@/lib/models";
+import { aiAllowance, approvalsRequired, audit, charsIn, recordUsage, reviewOutgoingText, toolAllowed } from "@/lib/policy";
 import { MARKETING_PLAYBOOK } from "@/lib/playbook";
 import { SAVI_RULES, advisorBlock } from "@/lib/prompt";
 import { getJsonSecret, getSecret } from "@/lib/secrets";
@@ -31,12 +31,16 @@ When asked for a single ad, post or email, deliver the finished piece with varia
 
 Only schedule pieces (schedule_draft) or send them for approval (submit_for_review) when the advisor asks. Videos take minutes: start them with create_video and say they will appear on the Video screen. Use read_results to ground recommendations in what has worked. Everything you make is a draft; nothing is published until it goes through review and approval. Use the tools of connected apps when the advisor asks for something in those apps.`;
 
+/** How to use the knowledge tools; added whenever an agent or the chat has any of them. */
+const KNOWLEDGE_GUIDANCE = `Using SAVI's knowledge: for questions about specific programs, benefits, eligibility, partners or events, first find the things involved (find_entities), then explore them (explore_entity) to see how they connect, and use search_knowledge_base for exact wording. Cite the source document for every fact you use. Facts marked unconfirmed were read by AI and not yet checked by a person: never state an eligibility rule or a benefit amount from an unconfirmed fact without saying it should be checked. Never invent facts that are not in the results; use a [placeholder] instead.`;
+
 /**
  * Handles a request to an agent, or to the chat when `agentId` is null: a new
  * message, or the advisor's decision on actions held for approval. Streams
  * the run's events as newline-delimited JSON.
  */
 export async function handleAgentRequest(request: Request, agentId: string | null) {
+  const startedAt = Date.now();
   const supabase = await createClient();
   const {
     data: { user },
@@ -102,10 +106,14 @@ export async function handleAgentRequest(request: Request, agentId: string | nul
     };
   }
 
+  // A deactivated account cannot read its own profile, so a missing one means no access.
   const { data: profileRow } = await supabase.from("profiles").select("*").eq("id", user.id).maybeSingle();
-  const profile = (profileRow ?? { id: user.id, email: user.email ?? "", role: "advisor" }) as Profile;
+  if (!profileRow?.active) return NextResponse.json({ error: "This account does not have access." }, { status: 403 });
+  const profile = profileRow as Profile;
 
   const actor = { id: user.id, role: profile.role };
+  const overLimit = await aiAllowance(actor);
+  if (overLimit) return NextResponse.json({ error: overLimit }, { status: 429 });
   const lastMessage = conversation[conversation.length - 1];
   if (!resume && typeof lastMessage.content === "string") {
     const review = reviewOutgoingText(lastMessage.content, actor);
@@ -113,11 +121,14 @@ export async function handleAgentRequest(request: Request, agentId: string | nul
   }
 
   try {
-    const resolved = await resolveModel(supabase, agent.model_id);
+    const resolved = await resolveChat(supabase, agent.model_id);
 
     const toolbox = await loadToolbox(supabase);
     // The chat may use everything that is connected; an agent only what it was given.
-    const tools = agentId ? usableTools(toolbox, agent.tools ?? []) : allUsableTools(toolbox);
+    // Tools that publish as SAVI are only offered to approvers.
+    const tools = (agentId ? usableTools(toolbox, agent.tools ?? []) : allUsableTools(toolbox)).filter((tool) =>
+      toolAllowed(actor, tool),
+    );
 
     // Settings and credentials for just the connections these tools use.
     // Integration settings are admin-only rows, so they are read with the
@@ -171,6 +182,9 @@ export async function handleAgentRequest(request: Request, agentId: string | nul
             .map((c, i) => `[${i + 1}] From "${c.title}":\n${c.content}`)
             .join("\n\n")}`
         : "",
+      tools.some((tool) => ["search_knowledge_base", "find_entities", "explore_entity"].includes(tool.name))
+        ? KNOWLEDGE_GUIDANCE
+        : "",
       tools.length
         ? "Use your tools when they help. Tools that send, post or create records outside the hub act for real: only use them when the advisor has clearly asked for that action. The advisor is shown exactly what you propose and must approve it before it happens, so prepare the final content in full rather than asking for permission in chat first. Afterwards, say plainly what was and was not done."
         : "You have no tools, so answer directly.",
@@ -184,8 +198,15 @@ export async function handleAgentRequest(request: Request, agentId: string | nul
     const readable = new ReadableStream<Uint8Array>({
       async start(controller) {
         let outputChars = 0;
+        let closed = false;
         const emit = (event: AgentEvent) => {
-          controller.enqueue(encoder.encode(`${JSON.stringify(event)}\n`));
+          if (closed) return;
+          try {
+            controller.enqueue(encoder.encode(`${JSON.stringify(event)}\n`));
+          } catch {
+            // The page was closed; keep going quietly so the records below are still written.
+            closed = true;
+          }
           if (event.type === "text") outputChars += event.delta.length;
           // Every proposed and completed action passes through here, so this is
           // the single point where agent and chat activity is recorded.
@@ -214,8 +235,9 @@ export async function handleAgentRequest(request: Request, agentId: string | nul
             detail: { calls: resume.pending, approved: resume.approved, chat: !agentId },
           });
         }
+        let tokens: { inputTokens?: number; outputTokens?: number } = {};
         try {
-          await runAgent({
+          tokens = await runAgent({
             ...resolved,
             system,
             conversation,
@@ -239,10 +261,15 @@ export async function handleAgentRequest(request: Request, agentId: string | nul
             emit,
             // A full ad or campaign takes several steps: copy, images, campaign, drafts.
             maxSteps: agentId ? 8 : 16,
+            // Stop spending when the page is closed, and finish inside the 300-second limit.
+            signal: request.signal,
+            deadline: startedAt + 240_000,
           });
         } catch (error) {
-          console.error("Agent run failed", error);
-          emit({ type: "error", message: error instanceof Error ? error.message : "The run failed." });
+          if (!request.signal.aborted) {
+            console.error("Agent run failed", error);
+            emit({ type: "error", message: "The run failed. Try again, or ask an admin to check the AI settings." });
+          }
         } finally {
           void recordUsage(supabase, {
             userId: user.id,
@@ -250,9 +277,16 @@ export async function handleAgentRequest(request: Request, agentId: string | nul
             model: resolved.model,
             inputChars: system.length + charsIn(conversation),
             outputChars,
+            ...tokens,
           });
           emit({ type: "done" });
-          controller.close();
+          if (!closed) {
+            try {
+              controller.close();
+            } catch {
+              // Already closed by the browser.
+            }
+          }
         }
       },
     });
@@ -261,7 +295,9 @@ export async function handleAgentRequest(request: Request, agentId: string | nul
       headers: { "Content-Type": "application/x-ndjson; charset=utf-8", "Cache-Control": "no-store" },
     });
   } catch (error) {
-    const message = error instanceof Error ? error.message : "The run failed.";
+    // Setup errors (no model or key configured) are written for people; anything else is not shown.
+    console.error("Agent request failed", error);
+    const message = error instanceof Error && /admin|Models/.test(error.message) ? error.message : "The run could not start.";
     return NextResponse.json({ error: message }, { status: 500 });
   }
 }

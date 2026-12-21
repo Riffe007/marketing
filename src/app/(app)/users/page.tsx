@@ -18,7 +18,8 @@ const ROLE_HELP: Record<string, string> = {
 export default async function UsersPage({ searchParams }: PageProps<"/users">) {
   const { supabase, profile } = await requireProfile();
   if (!can(profile, "users.manage")) notFound();
-  const { ok, error } = await searchParams;
+  const { ok, error, role: wantedRole } = await searchParams;
+  const defaultRole = ROLES.includes(wantedRole as Role) ? (wantedRole as Role) : "advisor";
 
   const [{ data: people }, { data: invites }] = await Promise.all([
     supabase.from("profiles").select("id, email, full_name, title, role, active, created_at, deactivated_at").order("created_at"),
@@ -79,7 +80,7 @@ export default async function UsersPage({ searchParams }: PageProps<"/users">) {
         </section>
 
         <div className="min-w-0 space-y-4">
-          <form action={inviteUser} className="card space-y-4">
+          <form id="invite" action={inviteUser} className="card space-y-4">
             <h2 className="font-semibold text-brand">Invite someone</h2>
             <div>
               <label className="label" htmlFor="email">
@@ -91,7 +92,7 @@ export default async function UsersPage({ searchParams }: PageProps<"/users">) {
               <label className="label" htmlFor="role">
                 Role
               </label>
-              <select id="role" name="role" className="input capitalize" defaultValue="advisor">
+              <select id="role" name="role" className="input capitalize" defaultValue={defaultRole}>
                 {ROLES.map((role) => (
                   <option key={role} value={role}>
                     {ROLE_LABELS[role]}

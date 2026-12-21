@@ -10,7 +10,7 @@ const text = (formData: FormData, name: string) => String(formData.get(name) ?? 
 const back = (path: string, kind: "error" | "ok", message: string) =>
   redirect(`${path}?${kind}=${encodeURIComponent(message)}`);
 
-type Result = { error?: string; status?: string };
+type Result = { error?: string; status?: string; revision?: number };
 
 export async function createSite(formData: FormData) {
   const { supabase, user } = await requireProfile();
@@ -44,10 +44,10 @@ export async function saveSite(id: string, html: string): Promise<Result> {
     .from("sites")
     .update({ html, updated_at: new Date().toISOString() })
     .eq("id", id)
-    .select("status");
+    .select("status, revision");
   if (error) return { error: error.message };
   if (!data.length) return { error: "You can only edit pages you created." };
-  return { status: data[0].status };
+  return { status: data[0].status, revision: data[0].revision };
 }
 
 /** Owner asks for the current working copy to go public. */
@@ -66,19 +66,24 @@ export async function submitSite(id: string): Promise<Result> {
   return { status: "in_review" };
 }
 
-async function review(id: string, intent: string, note: string): Promise<Result> {
+async function review(id: string, intent: string, note: string, reviewed?: number): Promise<Result> {
   const { supabase, user, profile } = await requireProfile();
   if (!can(profile, "content.approve")) return { error: "Only an approver can do that." };
 
   if (intent === "approve") {
-    // Publishes exactly the working copy as it is right now.
-    const { data: site } = await supabase.from("sites").select("html, name").eq("id", id).maybeSingle();
+    // Publishes exactly the working copy the approver looked at: if it changed since (a new
+    // revision), nothing is published and they are asked to look again.
+    const { data: site } = await supabase.from("sites").select("html, name, revision").eq("id", id).maybeSingle();
     if (!site?.html) return { error: "There is no page to publish yet." };
-    const { error } = await supabase
+    if (reviewed === undefined || site.revision !== reviewed) return { error: CHANGED };
+    const { data: done, error } = await supabase
       .from("sites")
       .update({ published_html: site.html, status: "published", review_note: null })
-      .eq("id", id);
+      .eq("id", id)
+      .eq("revision", site.revision)
+      .select("id");
     if (error) return { error: error.message };
+    if (!done?.length) return { error: CHANGED };
     void audit(supabase, { actorId: user.id, type: "site.published", detail: { id, name: site.name } });
   } else if (intent === "unpublish") {
     const { error } = await supabase.from("sites").update({ published_html: null, status: "draft" }).eq("id", id);
@@ -95,14 +100,22 @@ async function review(id: string, intent: string, note: string): Promise<Result>
   return { status: intent === "approve" ? "published" : "draft" };
 }
 
-export async function publishSite(id: string, intent: "approve" | "unpublish" | "request-changes", note = "") {
-  return review(id, intent, note);
+const CHANGED = "The page has changed since you opened it. Open it again and check the latest version before publishing.";
+
+/** `reviewed` is the revision the approver saw; required to publish. */
+export async function publishSite(
+  id: string,
+  intent: "approve" | "unpublish" | "request-changes",
+  note = "",
+  reviewed?: number,
+) {
+  return review(id, intent, note, reviewed);
 }
 
 /** Form wrapper used by the approvals inbox. */
 export async function reviewSite(formData: FormData) {
   const intent = text(formData, "intent");
-  const result = await review(text(formData, "id"), intent, text(formData, "note"));
+  const result = await review(text(formData, "id"), intent, text(formData, "note"), Number(text(formData, "revision")) || undefined);
   back("/approvals", result.error ? "error" : "ok", result.error ?? (intent === "approve" ? "Published." : "Sent back with your note."));
 }
 

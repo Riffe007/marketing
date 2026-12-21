@@ -6,7 +6,7 @@ import type {
   OAuthClientMetadata,
   OAuthTokens,
 } from "@modelcontextprotocol/sdk/shared/auth.js";
-import { checkApiUrl } from "@/lib/custom-apis";
+import { safeFetch as publicFetch } from "@/lib/safe-fetch";
 import { getSecret, setSecret } from "@/lib/secrets";
 
 /** Where one MCP app's sign-in (client registration, tokens, the sign-in in progress) is kept, encrypted. */
@@ -37,12 +37,11 @@ export function clientMetadata(origin: string): OAuthClientMetadata {
 
 /**
  * Every address the sign-in steps reach comes from the app's server, so each
- * is held to the same rule as connections: public https only, no redirects.
+ * is held to the same rule as connections: public https only (checked after looking
+ * the name up, see safe-fetch.ts), no redirects.
  */
-export const safeFetch = async (url: string | URL, init?: RequestInit) => {
-  checkApiUrl(String(url));
-  return fetch(url, { ...init, redirect: "error" });
-};
+export const safeFetch = (url: string | URL, init?: RequestInit) =>
+  publicFetch(url, { ...init, redirect: "error" });
 
 /**
  * Signs the hub in to one MCP app on behalf of the whole organisation and keeps

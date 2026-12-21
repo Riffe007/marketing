@@ -25,7 +25,7 @@ export default async function ContentPage({ params, searchParams }: PageProps<"/
 
   const { data: item } = await supabase
     .from("content_items")
-    .select("id, user_id, channel, title, body, status, scheduled_for, topic, review_note, publish_result, campaign_id, campaigns(name), content_metrics(*), media_items(storage_path, prompt)")
+    .select("id, user_id, channel, title, body, status, scheduled_for, topic, review_note, revision, publish_result, campaign_id, campaigns(name), content_metrics(*), media_items(storage_path, prompt)")
     .eq("id", id)
     .maybeSingle();
   if (!item) notFound();

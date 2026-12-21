@@ -22,6 +22,11 @@ export type McpServer = {
   status: "pending" | "approved" | "declined";
   requested_by: string | null;
   review_note: string | null;
+  /**
+   * When true (an admin's choice), tools the app itself marks read-only run without asking.
+   * Otherwise every tool waits for the person's approval, since a server can label anything read-only.
+   */
+  trust_read_only_hints: boolean;
   created_at: string;
 };
 
@@ -52,7 +57,7 @@ async function withClient<T>(server: McpServer, task: (client: Client) => Promis
     if (!(await provider.signedIn())) {
       throw new Error(`${server.name} is not signed in. An admin can sign in under Integrations.`);
     }
-    // Redirects could lead the hub's server to an address the URL check never saw.
+    // safeFetch checks every address after looking it up; redirects are refused as before.
     transport = new StreamableHTTPClientTransport(url, {
       authProvider: provider,
       fetch: safeFetch,
@@ -61,6 +66,7 @@ async function withClient<T>(server: McpServer, task: (client: Client) => Promis
   } else {
     const key = await getSecret(mcpKeyFor(server.id));
     transport = new StreamableHTTPClientTransport(url, {
+      fetch: safeFetch,
       requestInit: { headers: key ? { Authorization: `Bearer ${key}` } : {}, redirect: "error" },
     });
   }
@@ -92,9 +98,10 @@ function toToolDef(server: McpServer, tool: McpTool): ToolDef {
     label: `${server.name}: ${tool.annotations?.title ?? tool.title ?? tool.name}`,
     description: (tool.description ?? `${tool.name} in ${server.name}`).slice(0, 1000),
     parameters: (tool.inputSchema as Record<string, unknown>) ?? { type: "object", properties: {} },
-    // Anything the server does not mark as read-only may change something in that app,
-    // so it waits for the advisor's approval like every other outside action.
-    sideEffect: tool.annotations?.readOnlyHint !== true,
+    // Every tool may change something in that app, so it waits for the advisor's approval like
+    // every other outside action. The app's own "read-only" label is only believed when an admin
+    // has chosen to trust it for this app, because a compromised app could put it on anything.
+    sideEffect: !(server.trust_read_only_hints === true && tool.annotations?.readOnlyHint === true),
     async execute(args) {
       const result = await withClient(server, (client) => client.callTool({ name: tool.name, arguments: args }));
       const parts = Array.isArray(result.content) ? result.content : [];

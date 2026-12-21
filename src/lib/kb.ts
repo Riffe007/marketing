@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { embeddingClient } from "@/lib/models";
+import { factLine, retrieveKnowledge } from "@/lib/knowledge/search";
 import { EMBEDDING_MODEL } from "@/lib/openai";
 
 export type KbMatch = { id: number; title: string; content: string; similarity: number };
@@ -53,6 +54,11 @@ export async function embed(supabase: SupabaseClient, texts: string[]): Promise<
   return vectors;
 }
 
+/**
+ * Knowledge for a prompt: the best passages by meaning and keywords together, boosted where
+ * they mention the entities the query names, plus the knowledge graph's facts about those
+ * entities as one extra source at the top. Used for drafting, planning and page building.
+ */
 export async function retrieveContext(
   supabase: SupabaseClient,
   query: string,
@@ -63,11 +69,15 @@ export async function retrieveContext(
     .select("id", { count: "exact", head: true });
   if (!docCount) return [];
 
-  const [embedding] = await embed(supabase, [query.slice(0, 4000)]);
-  const { data, error } = await supabase.rpc("match_kb_chunks", {
-    query_embedding: embedding,
-    match_count: count,
-  });
-  if (error) throw new Error(error.message);
-  return (data ?? []) as KbMatch[];
+  const { facts, passages } = await retrieveKnowledge(supabase, query, { passages: count, maxFacts: 20 });
+  const matches: KbMatch[] = passages.map((p) => ({ id: p.id, title: p.title, content: p.content, similarity: p.similarity }));
+  if (facts.length) {
+    matches.unshift({
+      id: 0,
+      title: "SAVI knowledge graph",
+      content: `Facts drawn from SAVI's documents (unconfirmed ones were read by AI and not yet checked by a person):\n${facts.map(factLine).join("\n")}`,
+      similarity: 1,
+    });
+  }
+  return matches;
 }

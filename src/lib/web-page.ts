@@ -1,5 +1,5 @@
 import "server-only";
-import { safeFetch } from "@/lib/mcp-oauth";
+import { safeFetch } from "@/lib/safe-fetch";
 
 const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", rsquo: "’", lsquo: "‘", rdquo: "”", ldquo: "“", ndash: "–", mdash: "—", hellip: "…" };
 
@@ -15,7 +15,7 @@ function decode(text: string) {
 
 /**
  * Reads a public web page and returns its title and readable text, without menus, scripts or
- * styling, for the knowledge base. Only public https addresses are fetched.
+ * styling, for the knowledge base. Only public https addresses are fetched, redirects included.
  */
 export async function readWebPage(address: string): Promise<{ title: string; text: string }> {
   const res = await safeFetch(address, {

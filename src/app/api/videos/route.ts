@@ -1,8 +1,7 @@
 import { NextResponse } from "next/server";
-import type { Profile } from "@/lib/auth";
 import { VIDEO_SECONDS, VIDEO_SIZES, referenceImage } from "@/lib/media";
 import { reviewOutgoingText } from "@/lib/policy";
-import { createClient } from "@/lib/supabase/server";
+import { requireApiUser, userMessage } from "@/lib/api-auth";
 import { startVideo } from "@/lib/videos";
 
 export const maxDuration = 120;
@@ -13,11 +12,9 @@ export const maxDuration = 120;
  * /api/videos/[id] until it is finished.
  */
 export async function POST(request: Request) {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: "Not signed in" }, { status: 401 });
+  const auth = await requireApiUser("media");
+  if (auth.error) return auth.error;
+  const { supabase, user, profile } = auth;
 
   try {
     const form = await request.formData();
@@ -27,8 +24,7 @@ export async function POST(request: Request) {
     const seconds = VIDEO_SECONDS.find((s) => s === form.get("seconds")) ?? "4";
     const reference = referenceImage(form);
 
-    const { data: profile } = await supabase.from("profiles").select("role").eq("id", user.id).maybeSingle();
-    const review = reviewOutgoingText(prompt, { id: user.id, role: (profile as Profile | null)?.role ?? "advisor" });
+    const review = reviewOutgoingText(prompt, { id: user.id, role: profile.role });
     if (review.blocked) return NextResponse.json({ error: review.blocked }, { status: 422 });
 
     const item = await startVideo(supabase, user.id, {
@@ -41,7 +37,7 @@ export async function POST(request: Request) {
     return NextResponse.json({ item: { ...item, url: null } });
   } catch (error) {
     console.error("Video generation failed to start", error);
-    const message = error instanceof Error ? error.message : "The video could not be started.";
+    const message = userMessage(error, "The video could not be started. Try again later.");
     return NextResponse.json({ error: message }, { status: 500 });
   }
 }

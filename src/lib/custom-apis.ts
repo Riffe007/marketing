@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { assertPublicUrl, safeFetch } from "@/lib/safe-fetch";
 import type { ToolDef } from "@/lib/tools/types";
 
 /** APIs an admin connects from the Integrations screen, with no code. */
@@ -51,21 +52,12 @@ export const PARAM_ROWS = 6;
 /** Group id used for a custom API's tools, and the name of its saved credential. */
 export const apiKeyFor = (apiId: string) => `api:${apiId}`;
 
-const PRIVATE_HOST = /^(localhost|127\.|10\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|0\.|\[?::1\]?$)/;
-
-/** Accepts only public https addresses, so a connection cannot be pointed at internal systems. */
+/**
+ * Accepts only public https addresses, so a connection cannot be pointed at internal systems.
+ * This is the quick check when saving; safeFetch checks again, after looking the name up, on every request.
+ */
 export function checkApiUrl(value: string): URL {
-  let url: URL;
-  try {
-    url = new URL(value);
-  } catch {
-    throw new Error("That is not a valid web address.");
-  }
-  if (url.protocol !== "https:") throw new Error("The address must start with https://");
-  if (PRIVATE_HOST.test(url.hostname) && process.env.ALLOW_PRIVATE_API_HOSTS !== "1") {
-    throw new Error("The address must be a public one, not a local or internal address.");
-  }
-  return url;
+  return assertPublicUrl(value);
 }
 
 export async function loadCustomApis(supabase: SupabaseClient): Promise<CustomApi[]> {
@@ -124,7 +116,7 @@ export function toolFromAction(api: CustomApi, action: CustomAction): ToolDef {
       }
 
       const sendBody = action.method !== "GET" && Object.keys(body).length > 0;
-      const res = await fetch(url, {
+      const res = await safeFetch(url, {
         method: action.method,
         headers: {
           Accept: "application/json",

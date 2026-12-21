@@ -1,6 +1,6 @@
 import Link from "next/link";
+import { AgentIcon } from "@/components/agent-icon";
 import { notFound } from "next/navigation";
-import { ICON_COLORS, iconGradient } from "@/lib/apps";
 import { requireProfile } from "@/lib/auth";
 import { loadToolbox } from "@/lib/tools";
 import { AgentChat } from "@/components/agent-chat";
@@ -20,13 +20,7 @@ export default async function AgentPage({ params }: PageProps<"/agents/[id]">) {
   return (
     <div className="app-fill mx-auto flex max-w-5xl flex-col gap-3">
       <div className="flex items-start gap-3">
-        <span
-          className="flex size-14 shrink-0 items-center justify-center rounded-[16px] text-3xl"
-          style={{ background: iconGradient(ICON_COLORS[agent.color] ?? ICON_COLORS.navy) }}
-          aria-hidden
-        >
-          {agent.emoji}
-        </span>
+        <AgentIcon emoji={agent.emoji} color={agent.color} size="lg" />
         <div className="min-w-0 flex-1">
           <h1 className="text-2xl font-semibold text-brand">{agent.name}</h1>
           {agent.description && <p className="text-sm text-slate-600">{agent.description}</p>}

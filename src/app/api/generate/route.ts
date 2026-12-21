@@ -1,11 +1,10 @@
 import { NextResponse } from "next/server";
-import type { Profile } from "@/lib/auth";
 import { CHANNEL_IDS } from "@/lib/channels";
 import { retrieveContext, type KbMatch } from "@/lib/kb";
-import { resolveModel } from "@/lib/models";
+import { resolveChat } from "@/lib/models";
 import { audit, recordUsage, reviewOutgoingText } from "@/lib/policy";
 import { buildMessages, type GenerateInput } from "@/lib/prompt";
-import { createClient } from "@/lib/supabase/server";
+import { requireApiUser, userMessage } from "@/lib/api-auth";
 
 export const maxDuration = 120;
 
@@ -13,11 +12,9 @@ const str = (value: unknown, max: number) =>
   typeof value === "string" ? value.trim().slice(0, max) : "";
 
 export async function POST(request: Request) {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: "Not signed in" }, { status: 401 });
+  const auth = await requireApiUser("text");
+  if (auth.error) return auth.error;
+  const { supabase, user, profile } = auth;
 
   const body = await request.json().catch(() => null);
   if (!body) return NextResponse.json({ error: "Invalid request" }, { status: 400 });
@@ -41,13 +38,6 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "A topic is required" }, { status: 400 });
   }
 
-  const { data: profileRow } = await supabase
-    .from("profiles")
-    .select("*")
-    .eq("id", user.id)
-    .maybeSingle();
-  const profile = (profileRow ?? { id: user.id, email: user.email ?? "", role: "advisor" }) as Profile;
-
   const outgoing = [input.topic, input.notes, input.cta, input.draft, input.instruction].join("\n");
   const review = reviewOutgoingText(outgoing, { id: user.id, role: profile.role });
   if (review.blocked) return NextResponse.json({ error: review.blocked }, { status: 422 });
@@ -64,24 +54,17 @@ export async function POST(request: Request) {
       console.error("Knowledge base retrieval failed", error);
     }
 
-    const { client, model } = await resolveModel(supabase, str(body.modelId, 60) || null);
-    const stream = await client.chat.completions.create({
-      model,
-      messages: buildMessages(input, profile, context),
-      stream: true,
-    });
+    const { chat, model } = await resolveChat(supabase, str(body.modelId, 60) || null);
+    const stream = chat.stream({ model, messages: buildMessages(input, profile, context) });
 
     let outputChars = 0;
     const encoder = new TextEncoder();
     const readable = new ReadableStream<Uint8Array>({
       async start(controller) {
         try {
-          for await (const chunk of stream) {
-            const text = chunk.choices[0]?.delta?.content;
-            if (text) {
-              outputChars += text.length;
-              controller.enqueue(encoder.encode(text));
-            }
+          for await (const text of stream) {
+            outputChars += text.length;
+            controller.enqueue(encoder.encode(text));
           }
         } catch (error) {
           console.error("Generation stream failed", error);
@@ -108,7 +91,7 @@ export async function POST(request: Request) {
     });
   } catch (error) {
     console.error("Generation failed", error);
-    const message = error instanceof Error ? error.message : "Generation failed";
+    const message = userMessage(error, "The draft could not be written. Try again in a moment.");
     return NextResponse.json({ error: message }, { status: 500 });
   }
 }

@@ -22,6 +22,11 @@ export type ToolDef = {
   /** True when the tool changes something outside the hub (sends, posts, creates records). */
   sideEffect?: boolean;
   /**
+   * True when the tool publishes as SAVI straight away (an email to people, a post through
+   * the publishing automation). Only approvers are offered these; see `toolAllowed` in policy.
+   */
+  publishes?: boolean;
+  /**
    * For sideEffect tools: what the advisor is shown before approving, in plain
    * terms. Receives the integration settings so it can name the sender or
    * destination; never return a credential. Defaults to listing the arguments.

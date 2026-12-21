@@ -1,6 +1,6 @@
 "use server";
 
-import { headers } from "next/headers";
+import { getSettings } from "@/lib/settings";
 import { redirect } from "next/navigation";
 import { hubEmailHtml, sendHubEmail } from "@/lib/email";
 import { hubOrigin } from "@/lib/origin";
@@ -40,16 +40,14 @@ export async function signUp(formData: FormData) {
   // Keeps the private link on the page if something needs correcting.
   const again = `signup&invite=${encodeURIComponent(invite)}&email=${encodeURIComponent(email)}`;
 
-  const allowed = (process.env.ALLOWED_EMAIL_DOMAINS ?? "")
-    .split(",")
-    .map((d) => d.trim().toLowerCase())
-    .filter(Boolean);
+  const allowed = (await getSettings()).allowedEmailDomains;
   if (allowed.length && !allowed.includes(email.split("@")[1] ?? "")) {
     fail("Sign-up is limited to SAVI email addresses.", again);
   }
   if (password.length < 8) fail("Use a password of at least 8 characters.", again);
 
-  const origin = (await headers()).get("origin") ?? "";
+  // The hub's own address, never the request's Origin header, so the link cannot be pointed elsewhere.
+  const origin = hubOrigin();
   const supabase = await createClient();
   const { data, error } = await supabase.auth.signUp({
     email,

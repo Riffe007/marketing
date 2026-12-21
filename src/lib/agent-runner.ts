@@ -1,4 +1,4 @@
-import type OpenAI from "openai";
+import type { ChatClient, ChatMessage } from "@/lib/ai/chat";
 import type { RegisteredTool } from "@/lib/tools";
 import type { PreviewField, ToolContext } from "@/lib/tools/types";
 
@@ -12,13 +12,14 @@ export type AgentEvent =
   | { type: "error"; message: string }
   | { type: "done" };
 
-export type Message = OpenAI.Chat.Completions.ChatCompletionMessageParam;
+export type Message = ChatMessage;
 
 /** A tool call that acts for real and is waiting for the advisor's decision. */
 export type PendingCall = { id: string; name: string; args: Record<string, unknown> };
 
 type RunOptions = {
-  client: OpenAI;
+  /** The provider's chat client (OpenAI-compatible or Claude). */
+  chat: ChatClient;
   model: string;
   system: string;
   /** The conversation so far, without the system message. */
@@ -34,7 +35,14 @@ type RunOptions = {
   onPause: (conversation: Message[], pending: PendingCall[]) => Promise<string>;
   emit: (event: AgentEvent) => void;
   maxSteps?: number;
+  /** Stops the run when the person closes the page, so no more is spent on it. */
+  signal?: AbortSignal;
+  /** Time (ms since epoch) after which no new step starts, to finish inside the server's limit. */
+  deadline?: number;
 };
+
+/** Tokens the provider reported for the whole run, when it reports them. */
+export type RunUsage = { inputTokens?: number; outputTokens?: number };
 
 const DECLINED =
   "The advisor reviewed this action and declined it, so it was NOT carried out. Do not try it again unless they ask; tell them it was not done and ask what they would like changed.";
@@ -59,7 +67,7 @@ const defaultPreview = (args: Record<string, unknown>): PreviewField[] =>
  * have approved or declined each action.
  */
 export async function runAgent({
-  client,
+  chat,
   model,
   system,
   conversation: history,
@@ -70,12 +78,12 @@ export async function runAgent({
   onPause,
   emit,
   maxSteps = 8,
-}: RunOptions) {
+  signal,
+  deadline,
+}: RunOptions): Promise<RunUsage> {
+  const usage: RunUsage = {};
   const conversation: Message[] = [{ role: "system", content: system }, ...history];
-  const toolSpecs = tools.map((tool) => ({
-    type: "function" as const,
-    function: { name: tool.name, description: tool.description, parameters: tool.parameters },
-  }));
+  const toolSpecs = tools.map((tool) => ({ name: tool.name, description: tool.description, parameters: tool.parameters }));
 
   async function execute(call: PendingCall, tool: RegisteredTool | undefined) {
     emit({
@@ -122,42 +130,30 @@ export async function runAgent({
   }
 
   for (let step = 0; step < maxSteps; step++) {
-    const stream = await client.chat.completions.create({
+    if (signal?.aborted) return usage;
+    if (deadline && Date.now() > deadline) {
+      emit({
+        type: "text",
+        delta: "\n\n[Stopped: this run reached its time limit. Ask me to carry on and I will pick up from here.]",
+      });
+      return usage;
+    }
+    const stream = chat.stream({
       model,
       messages: conversation,
-      stream: true,
       ...(toolSpecs.length ? { tools: toolSpecs } : {}),
+      signal,
     });
+    for await (const text of stream) emit({ type: "text", delta: text });
+    const result = await stream.result();
+    usage.inputTokens = (usage.inputTokens ?? 0) + (result.usage.inputTokens ?? 0);
+    usage.outputTokens = (usage.outputTokens ?? 0) + (result.usage.outputTokens ?? 0);
 
-    let text = "";
-    const calls: { id: string; name: string; args: string }[] = [];
+    const requested = result.toolCalls.map((call) => ({ id: call.id, name: call.name, args: call.arguments }));
+    if (!requested.length) return usage;
 
-    for await (const chunk of stream) {
-      const delta = chunk.choices[0]?.delta;
-      if (delta?.content) {
-        text += delta.content;
-        emit({ type: "text", delta: delta.content });
-      }
-      for (const part of delta?.tool_calls ?? []) {
-        const call = (calls[part.index] ??= { id: "", name: "", args: "" });
-        if (part.id) call.id = part.id;
-        if (part.function?.name) call.name = part.function.name;
-        if (part.function?.arguments) call.args += part.function.arguments;
-      }
-    }
-
-    const requested = calls.filter(Boolean);
-    if (!requested.length) return;
-
-    conversation.push({
-      role: "assistant",
-      content: text || null,
-      tool_calls: requested.map((call) => ({
-        id: call.id,
-        type: "function" as const,
-        function: { name: call.name, arguments: call.args || "{}" },
-      })),
-    });
+    // The assistant turn goes back as the provider gave it (for Claude, with its reasoning).
+    conversation.push(result.message);
 
     // Calls that need no sign-off run now; the rest are held for approval.
     const held: { call: PendingCall; tool: RegisteredTool }[] = [];
@@ -187,7 +183,7 @@ export async function runAgent({
           fields: tool.preview?.(call.args, contextFor(tool).config) ?? defaultPreview(call.args),
         })),
       });
-      return;
+      return usage;
     }
   }
 
@@ -195,4 +191,5 @@ export async function runAgent({
     type: "text",
     delta: "\n\n[Stopped: this task needed more steps than an agent is allowed in one run.]",
   });
+  return usage;
 }

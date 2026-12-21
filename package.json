@@ -2,13 +2,20 @@
   "name": "marketing",
   "version": "0.1.0",
   "private": true,
+  "engines": {
+    "node": "24.x"
+  },
   "scripts": {
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "test:integration": "vitest run --config vitest.integration.mts"
   },
   "dependencies": {
+    "@anthropic-ai/sdk": "^1.23.0",
     "@modelcontextprotocol/sdk": "1.32.1",
     "@supabase/ssr": "^0.12.7",
     "@supabase/supabase-js": "^2.117.3",
@@ -21,20 +28,24 @@
   },
   "devDependencies": {
     "@tailwindcss/turbopack": "^4",
-    "@types/node": "^20",
+    "@types/node": "^24",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "eslint": "^9",
     "eslint-config-next": "16.4.6",
     "tailwindcss": "^4",
-    "typescript": "^5"
+    "typescript": "^5",
+    "vitest": "^5.1.2"
   },
   "packageManager": "pnpm@10.20.0",
   "pnpm": {
     "overrides": {
       "zod@<4.6.6": ">=4.6.6 <5",
       "hono@<4.13.16": ">=4.13.16 <5",
-      "@hono/node-server@<2.1.6": ">=2.1.6 <3"
+      "@hono/node-server@<2.1.6": ">=2.1.6 <3",
+      "cross-spawn@<7.1.1": ">=7.1.1 <8",
+      "semver@>=7.0.0 <7.8.6": ">=7.8.6 <8",
+      "semver@>=6.0.0 <6.3.2": ">=6.3.2 <7"
     }
   }
 }

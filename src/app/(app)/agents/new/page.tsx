@@ -29,7 +29,7 @@ export default async function NewAgentPage({ searchParams }: PageProps<"/agents/
           color: template?.color ?? "navy",
           instructions: template?.instructions ?? "",
           model_id: "",
-          tools: template?.tools ?? ["search_knowledge_base"],
+          tools: template?.tools ?? ["search_knowledge_base", "find_entities", "explore_entity", "describe_ontology"],
         }}
         models={models.map((m) => ({ id: m.id, label: m.label }))}
         groups={toolbox.groups}

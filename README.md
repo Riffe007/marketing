@@ -1,24 +1,26 @@
 # SAVI Marketing Hub
 
-A home screen of apps for SAVI advisors:
+A marketing operations platform for SAVI: plan campaigns, create and approve content, publish, and measure what worked. A sidebar groups the screens (Overview, Measure, Create, Automate, Workspace); Ctrl K (⌘K) jumps to any screen, agent or action.
 
-- **Campaigns**: a goal, audience, dates and channels; the AI plans the schedule and drafts every piece.
+- **Command center** (home): results for the last 7, 30 or 90 days with changes against the period before, a trend chart, every running campaign's health, pipeline, timeline and progress to target, what is coming up, rule-based insights, and (for approvers) the hub's own health: scheduler, publishing, approvals, automations and email. Advisors see their own work.
+- **Campaigns**: a goal, audience, dates, channels, and an optional target (people reached, engagements, clicks or sign-ups) and budget; the AI plans the schedule and drafts every piece. Each campaign is marked On track, Needs attention or At risk, with the reasons and the next step.
+- **Insights**: what stands out in the results (wins, risks and blind spots, worked out by fixed rules), plus an AI analysis for a period or a campaign. Every analysis is saved for the team.
 - **Approvals**: the inbox where an approver signs off on everything before it goes public.
 - **Calendar**: what is going out when, with military and veteran observances marked.
 - **Websites**: describe a page and the AI builds it; change it by asking or by clicking on it; add your own pictures and videos; publish once approved.
-- **Reports**: results per piece, rolled up by channel and campaign, compared with benchmarks, with an AI summary of what worked.
+- **Analytics**: results per piece, rolled up by channel and campaign, over time and against benchmarks.
 - **Automations**: campaigns that create themselves on a schedule, ahead of an observance, or when another tool says so.
 - **Create**: describe a topic once and get drafts for LinkedIn, Facebook, Instagram, X, email and newsletter, grounded in SAVI's own documents.
 - **Chat**: open-ended conversation with an assistant that knows SAVI's voice and documents.
 - **Images**: create an image from a description, or restyle an uploaded one.
 - **Video**: create a short clip from a description, or from an image as the opening frame.
 - **Library**: revise, schedule and track saved content.
-- **Agents**: no-code helpers with their own instructions, model and tools. Each agent gets an icon on the home screen.
-- **Knowledge**: the documents drafts and agents draw facts from.
+- **Agents**: no-code helpers with their own instructions, model and tools. Agents appear in the sidebar and in Ctrl K.
+- **Knowledge**: the documents drafts and agents draw facts from, the knowledge graph read from them, and the ontology that shapes it.
 - **Integrations** (admin): connect outside apps; their actions become agent tools.
 - **Models** (admin): the registry of AI models advisors and agents can use.
 
-Next.js (App Router) on Vercel, Supabase (auth, Postgres, pgvector), OpenAI-compatible model APIs.
+Next.js (App Router) on Vercel, Supabase (auth, Postgres, pgvector), Claude through Anthropic's SDK, and OpenAI or any OpenAI-compatible model API.
 
 ## Setup
 
@@ -32,12 +34,12 @@ Next.js (App Router) on Vercel, Supabase (auth, Postgres, pgvector), OpenAI-comp
 2. **Environment**: copy `.env.example` to `.env.local` and fill in the three Supabase values. Set the same variables in Vercel.
 3. **First admin**: invite yourself in the database, since every account, the first included, needs an invitation:
    ```sql
-   insert into public.invitations (email, role) values ('you@example.org', 'admin');
+   insert into public.invitations (email, role, bootstrap) values ('you@example.org', 'admin', true);
    ```
-   Locally, run it in Studio's SQL editor (http://127.0.0.1:54323); in production, in the Supabase dashboard's SQL editor.
-4. **Run**: `pnpm dev`, sign up with that email, and follow the Getting started checklist on the home screen.
+   A `bootstrap` invitation needs no private link, and works only while the hub has no active admin. Locally, run it in Studio's SQL editor (http://127.0.0.1:54323); in production, in the Supabase dashboard's SQL editor.
+4. **Run**: `pnpm dev`, sign up with that email, and follow the setup checklist on the command center.
 
-To promote someone else to admin, set `role = 'admin'` on their row in `profiles`.
+To add the second admin, invite them from People with the Admin role (or change an existing person's role there).
 
 For local development, `supabase start` runs the stack in Docker and applies the migrations.
 
@@ -46,6 +48,7 @@ For local development, `supabase start` runs the stack in Docker and applies the
 - **Sign-up is by invitation only.** An admin invites an email address on the People screen; the database refuses sign-up for anyone else. The first admin is invited directly in the database (Setup, step 3), so nobody can claim an empty hub.
 - **Three roles.** Advisors create. Managers also approve content and see the whole team's work. Admins also manage people, models, integrations and automations.
 - **No approving your own work.** Once the hub has a second approver, nobody can approve their own content or publish their own page. While there is only one approver, they can.
+- **An invitation works once.** If someone's account is removed, they need a new invitation.
 - **Deactivating someone** cuts off their access immediately, including any session they already have, and keeps everything they made. Reactivating restores it.
 - **There is always an active admin.** The last one cannot be demoted or deactivated.
 
@@ -56,8 +59,12 @@ A new table added in a later migration needs the "active accounts only" policy f
 Nothing reaches the public without an approver's sign-off, and this is enforced in the database rather than by the screens:
 
 - Content moves draft → awaiting approval → approved → posted. Only an approver can move it to approved or posted; a direct database request from anyone else is refused.
-- Changing the wording of approved content sends it back to draft.
-- The scheduler (`/api/cron/publish`) sends only approved items whose time has come, through the connected webhook automation, and marks them posted. It needs `CRON_SECRET` set and a cron entry calling it.
+- Changing the wording, channel, image or campaign of approved content sends it back to draft.
+- Approval is for the exact version the approver saw: if the piece or page changed since they opened it, approving is refused and they are asked to look again.
+- An approver who changed someone's piece or page cannot also approve it, once another approver exists. Nobody can change who a piece belongs to.
+- Approving is refused while the text still has a `[placeholder]` to fill in.
+- The scheduler (`/api/cron/publish`, every ten minutes) sends only approved items whose time has come, through the connected webhook automation, with a link to the piece's image, and marks them posted. The database runs it (pg_cron, with its secret in the vault); it switches itself on the first time the production hub starts and is managed under Settings. Each piece is claimed before it is sent, so it is never sent twice, and carries an `idempotency_key` the automation can use to ignore repeats. After five failed attempts it stops and the approvers are emailed; rescheduling the piece tries again.
+- Tools that publish as SAVI straight away (sending an email, posting through the webhook) are only offered to approvers in the chat and agents. Advisors save drafts and send them for approval.
 - A website's public version only changes when an approver publishes it. Published pages are served at `/s/<name>` in a sandbox, so nothing in a page can reach a signed-in hub session.
 - Agents still ask the person running them before any action that sends, posts or creates something.
 
@@ -83,14 +90,50 @@ The timer is `/api/cron/publish`. It sends due content first, then starts each d
 
 A connected tool calling an automation's address gets an answer straight away (`202`, `{"created": true, "status": "drafting"}`, or `{"created": false, "reason": "Already handled"}`); the campaign is drafted in the background and appears on the Automations screen.
 
+## Notifications
+
+Through Resend (Integrations), the scheduler emails approvers when new items are waiting for approval, and approvers and admins when a piece could not be sent after every attempt, an automation failed for good, or approved content is due but no publishing automation is connected. Each item is mentioned once. Until Resend is connected nothing is emailed, and the first email afterwards covers what was missed.
+
+Approvers and admins also get:
+- **Campaign at risk**: when a campaign turns At risk (pieces that could not be sent, due soon but unapproved, well behind its target, over budget), repeated weekly while it stays so.
+- **Weekly summary**: on the first scheduler run after Monday 8:00 US Eastern, last week's results against the week before, the campaigns that need attention, and what stands out.
+
+## Safety limits
+
+- **Personal details never go to the AI.** Text containing a Social Security number, VA claim or file number, date of birth or DoD ID is refused before it reaches a model, in every feature and in knowledge base documents (`reviewOutgoingText` in `src/lib/policy.ts`).
+- **Daily AI limit per person:** 300 requests and 40 images or videos in any 24 hours, changed by an admin under Settings (0 turns a limit off). Set a monthly budget on the OpenAI account as well.
+- **Addresses the server fetches** (API connections, MCP apps, webhooks, website import) must be public https addresses; private and internal ones are refused after looking up the name, and the connection is pinned to the address checked (`src/lib/safe-fetch.ts`).
+- **MCP apps' own "read-only" labels are not trusted** unless an admin ticks that option on the app's card; otherwise every tool asks first.
+- **The activity log and AI-usage records are written by the server only.**
+- **Health check:** `GET /api/health` answers 200 when the app and database are up.
+
+## Tests
+
+- `pnpm test`: unit tests (`tests/unit`) for permissions, the personal-data check, automation timing, address checks, the scheduler secret, campaign health (including budget), the insight rules and the weekly summary timing.
+- `supabase test db`: database tests (`supabase/tests`) for sign-up, the approval gate, who can read the monitoring tables, that the API roles cannot empty tables, and that the knowledge graph follows its ontology, run against a fresh database with every migration.
+
+Both run in CI on every pull request and before every deploy.
+
 ## Results and reports
 
 - Each posted piece has a Results form (delivered, opens, impressions, engagements, clicks, sign-ups, unsubscribes, cost). The author or an approver fills it in.
-- Connected tools can send results in instead: an admin creates a key on the Reports screen, and the tool posts to `/api/metrics` with the piece's id, which the scheduler includes when it sends a piece out.
+- Connected tools can send results in instead: an admin creates a key on the Analytics screen, and the tool posts to `/api/metrics` with the piece's id, which the scheduler includes when it sends a piece out.
 - Published web pages count their own visits.
-- Reports shows totals, rates by channel type, campaigns side by side, the best-performing pieces, and a spreadsheet download. Every rate shows how it is worked out.
-- Industry averages are kept up to date by anyone on the team, in one table on the Reports screen, each with its source. None are built in, and every change is recorded with who made it.
+- The scheduler records every run (`scheduler_runs`); the command center and Activity screen show when it last ran and what it sent, and flag it when it stops.
+- Analytics shows totals, rates by channel type, campaigns side by side, the best-performing pieces, and a spreadsheet download. Every rate shows how it is worked out.
+- Industry averages are kept up to date by anyone on the team, in one table on the Analytics screen, each with its source. None are built in, and every change is recorded with who made it.
 - The AI campaign planner is given SAVI's best-performing past pieces, so new plans build on what worked.
+
+## Knowledge graph
+
+SAVI's documents are searched two ways at once, by meaning (pgvector) and by keywords (Postgres full-text search), and are also read into a knowledge graph.
+
+- **Ontology** (Knowledge → Ontology): the kinds of things the knowledge is about (Programs and Benefits as Offerings, Eligibility criteria, Audiences, Government agencies, Events, Topics, Resources…) and the links allowed between them, such as *Benefit administered by Government agency* or *Offering requires Eligibility criterion*. Classes form a hierarchy and map to schema.org and SKOS where they match. Admins can extend it. The database refuses any fact the ontology does not allow.
+- **Reading documents**: when a document is added, the AI reads it in parts and extracts things and facts, limited to the ontology. Every fact must quote the words it comes from, and anything not found in the text is dropped. New things are matched to existing ones by name, alias and meaning, so the graph does not fill with duplicates. It never extracts private individuals. Long documents are read over several scheduler runs, carrying on where the last one stopped.
+- **Review** (Knowledge → To review): AI-read facts are *unconfirmed* until an admin confirms or rejects them. Agents can use unconfirmed facts but must say an eligibility rule or a benefit amount from one should be checked. Rejected facts are never used, and stay rejected when a document is read again. Admins can also edit things, add facts by hand and merge duplicates.
+- **Agents** search with four read-only tools: `search_knowledge_base` (passages, the things they name and the facts around them), `find_entities`, `explore_entity` (follows links up to two steps) and `describe_ontology`. Drafting, campaign planning and page building get the same combined search automatically.
+- **Export**: `/api/knowledge/ontology.ttl` (OWL) and `/api/knowledge/graph.ttl` (`?confirmed=1` for confirmed facts only), in Turtle, for use in other tools or a dedicated graph database later.
+- **Integration test**: `pnpm test:integration` reads a document into the graph against the local database (`supabase start`), with the AI model and embeddings replaced by fixed answers. It needs Node 24.
 
 ## What the database records
 
@@ -120,6 +163,7 @@ Not stored: chat conversations, and the text of agent conversations beyond the a
 Everything below is done by an admin inside the hub; nothing needs a redeploy.
 
 - **AI keys and models** (Models): paste a provider's API key, press Test, then Save. Add another provider (Anthropic, Google, OpenRouter, or any OpenAI-compatible service) the same way, and list the models you want advisors to see. To change a key, paste the new one over it.
+  - **Claude** (for example `claude-opus-5-5`) is called through Anthropic's own SDK: drafting, chat and agents with tools, campaign plans (held to an exact format), Insights, landing pages and reading documents into the knowledge graph. When a current Claude model declines a request, Anthropic answers it with a fallback model in the same call. Claude does not make images or video, and knowledge search uses OpenAI embeddings, so keep an OpenAI key for those.
 - **Built-in integrations** (Integrations): fill in the Salesforce, email or webhook settings and press Connect.
 - **Any other app with an API** (Integrations → Add an API): enter its web address and key, then describe each thing it can do (name, what it is for, request type, path, and the details an agent fills in). Each action becomes a tool in the agent builder. Actions that change data ask the advisor for approval first.
 - **Image and video models** (Models): add a model and set "Used for" to Images or Video. They are called through the provider's OpenAI-style image and video endpoints, so OpenAI's models work as-is; other providers work only if they offer the same endpoints.
@@ -143,13 +187,12 @@ Data access itself is enforced by row-level security in `supabase/migrations`; k
 
 ## Not built yet
 
-- Invitations are not emailed; the admin sends the sign-up link themselves.
+- Invitations are emailed only once Resend is connected; until then the admin sends the sign-up link themselves.
 
 - Automations cannot be edited after creation (pause, delete and recreate), and only admins can set them up.
-- Approvers are not notified when an automation puts pieces in their inbox; the header count is the only signal.
 
-- The scheduler runs once a day on Vercel's free plan (13:00 UTC, set in `vercel.json`). Between runs an approver can use "Send what is due now" on the calendar.
 - Posting goes through one webhook automation that routes by channel; there are no direct social or email-platform connections yet.
+- Results come in by hand or from a connected tool; nothing reads them from LinkedIn, Meta, Google or an email platform yet. There is no paid-ads module and no mailing lists yet.
 - Calendar items cannot be dragged to reschedule; open the item and change its time.
 - Website builder: one page per site, no forms that collect data, no custom domains.
 

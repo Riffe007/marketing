@@ -1,3 +1,4 @@
+import { safeFetch } from "@/lib/safe-fetch";
 import { httpsUrl, readJson, type IntegrationDef } from "./types";
 
 // A webhook into Zapier, Make, n8n or any HTTPS endpoint: the quickest way to
@@ -28,6 +29,7 @@ export const webhook: IntegrationDef = {
   tools: [
     {
       name: "send_to_webhook",
+      publishes: true,
       label: "Send to webhook automation",
       description:
         "Send data to SAVI's connected automation. Call describe_webhook first if you are unsure what it does. Only use when the advisor has asked for the content to be sent, posted or handed off.",
@@ -51,7 +53,7 @@ export const webhook: IntegrationDef = {
       ],
       async execute(args, ctx) {
         const url = httpsUrl(ctx.config.url);
-        const res = await fetch(url, {
+        const res = await safeFetch(url, {
           method: "POST",
           headers: {
             "Content-Type": "application/json",

@@ -12,6 +12,8 @@ export type Site = {
   review_note: string | null;
   published_html: string | null;
   published_at: string | null;
+  /** Goes up each time the working copy changes; publishing names the revision reviewed. */
+  revision: number;
 };
 
 export type SiteAsset = { name: string; url: string; kind: "image" | "video" };

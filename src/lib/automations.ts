@@ -38,7 +38,11 @@ export type Automation = {
     length_days?: number;
   };
   auto_submit: boolean;
+  created_at?: string;
 };
+
+/** A weekly or monthly run missed on its day (the timer was down) is made up this many days later. */
+const CATCH_UP_DAYS = 3;
 
 const TZ = "America/New_York";
 const isoDay = new Intl.DateTimeFormat("en-CA", { timeZone: TZ }); // YYYY-MM-DD
@@ -84,14 +88,23 @@ export function occasionsDue(automation: Automation, today: string): Occasion[] 
   const { trigger_type: type, trigger_config: config } = automation;
 
   if (type === "weekly" || type === "monthly") {
-    const date = asDate(today);
-    const lastDay = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 0)).getUTCDate();
-    const due =
-      type === "weekly"
-        ? date.getUTCDay() === (config.weekday ?? 1)
-        : date.getUTCDate() === Math.min(config.day ?? 1, lastDay);
-    if (!due) return [];
-    return [occasionFrom(automation, today, today)];
+    // The most recent scheduled day within the catch-up window. Its date is the occasion's key,
+    // so a day is acted on once whether the timer ran on it or a day or two later. Days before
+    // the automation was set up are never made up.
+    const createdDay = automation.created_at ? todayIn(new Date(automation.created_at)) : null;
+    for (let back = 0; back <= CATCH_UP_DAYS; back++) {
+      const day = addDays(today, -back);
+      const date = asDate(day);
+      const lastDay = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth() + 1, 0)).getUTCDate();
+      const scheduled =
+        type === "weekly"
+          ? date.getUTCDay() === (config.weekday ?? 1)
+          : date.getUTCDate() === Math.min(config.day ?? 1, lastDay);
+      if (!scheduled) continue;
+      if (createdDay && day < createdDay) return [];
+      return [occasionFrom(automation, today, day)];
+    }
+    return [];
   }
 
   if (type === "observance") {
@@ -303,9 +316,30 @@ export async function dueOccasions(db: SupabaseClient, today = todayIn()) {
   if (failedError) console.error("[automations] could not load failed runs to retry", failedError.message);
 
   const automations = (data ?? []) as Automation[];
-  const due = automations.flatMap((automation) =>
+  let due = automations.flatMap((automation) =>
     occasionsDue(automation, today).map((occasion) => ({ automation, occasion })),
   );
+
+  // Occasions stay due for a few days so a missed timer run is made up. Leave out the ones
+  // already handled, so the timer (every ten minutes) does not start a request for each again.
+  if (due.length) {
+    const { data: handled } = await db
+      .from("automation_runs")
+      .select("automation_id, run_key, status, attempts, at")
+      .in("automation_id", [...new Set(due.map((d) => d.automation.id))])
+      .in("run_key", [...new Set(due.map((d) => d.occasion.key))]);
+    const done = new Set(
+      (handled ?? [])
+        .filter((r) =>
+          r.status === "done" ||
+          (r.status === "failed" && r.attempts >= MAX_ATTEMPTS) ||
+          // A run still going is left alone; one cut off long ago is due again.
+          (r.status === "running" && new Date(r.at).getTime() >= Date.now() - STALE_RUN_MS),
+        )
+        .map((r) => `${r.automation_id}|${r.run_key}`),
+    );
+    due = due.filter((d) => !done.has(`${d.automation.id}|${d.occasion.key}`));
+  }
   for (const run of failed ?? []) {
     const automation = automations.find((a) => a.id === run.automation_id);
     if (automation?.trigger_type !== "weekly" && automation?.trigger_type !== "monthly") continue;

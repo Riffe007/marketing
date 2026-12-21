@@ -1,139 +1,171 @@
 import Link from "next/link";
+import { Plus } from "lucide-react";
+import { SegmentedBar } from "@/components/charts/bars";
+import { HealthPill, Meter, PageHeader, Panel, StatTile } from "@/components/charts/figures";
+import { formatValue } from "@/components/charts/format";
 import { Notice } from "@/components/notice";
 import { requireProfile } from "@/lib/auth";
-import { AUDIENCES, CHANNELS } from "@/lib/channels";
+import { loadCampaignBoard } from "@/lib/monitoring";
+import { reach } from "@/lib/reports";
 import { createCampaign } from "../campaign-actions";
+import { CampaignFields } from "./campaign-fields";
+import { dateRange, pieceCount, pipelineSegments, targetText, timeText } from "./campaign-format";
 
-const day = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
-const range = (start: string | null, end: string | null) =>
-  start ? `${day.format(new Date(start))}${end ? ` – ${day.format(new Date(end))}` : ""}` : "No dates yet";
-
-const STATUS_STYLE: Record<string, string> = {
-  planning: "bg-slate-100 text-slate-700",
-  active: "bg-emerald-100 text-emerald-800",
-  done: "bg-blue-100 text-blue-800",
-};
+// Read once per request, outside render, so the page stays a pure function of its inputs.
+const requestTime = () => Date.now();
 
 export default async function CampaignsPage({ searchParams }: PageProps<"/campaigns">) {
   const { supabase } = await requireProfile();
   const { ok, error } = await searchParams;
-  const { data: campaigns } = await supabase
-    .from("campaigns")
-    .select("id, name, goal, status, start_date, end_date, channels, content_items(count)")
-    .order("created_at", { ascending: false });
+  const now = requestTime();
+
+  // The board holds running, upcoming and recently finished campaigns. Everything else is
+  // listed underneath so no campaign is ever out of reach.
+  const [board, { data: everything }] = await Promise.all([
+    loadCampaignBoard(supabase, now),
+    supabase
+      .from("campaigns")
+      .select("id, name, status, start_date, end_date, content_items(count)")
+      .order("end_date", { ascending: false, nullsFirst: false }),
+  ]);
+  const onBoard = new Set(board.map((c) => c.id));
+  const earlier = (everything ?? []).filter((c) => !onBoard.has(c.id));
+
+  const running = board.filter((c) => c.health !== "done" && c.health !== "planning").length;
+  const needsHelp = board.filter((c) => c.health === "at_risk" || c.health === "attention").length;
+  const totalReach = board.reduce((sum, c) => sum + reach(c.results), 0);
+  const totalSignups = board.reduce((sum, c) => sum + c.results.conversions, 0);
 
   return (
-    <div className="space-y-4">
-      <div>
-        <h1 className="text-2xl font-semibold text-brand">Campaigns</h1>
-        <p className="mt-1 text-sm text-slate-600">
-          A campaign groups every post, email and page made for one goal, and plans when each goes out.
-        </p>
-      </div>
+    <div className="space-y-6">
+      <PageHeader
+        title="Campaigns"
+        description="Every campaign at a glance: how its content is moving, how far through its dates it is, and how close it is to its target."
+        actions={
+          <a href="#new" className="btn">
+            <Plus className="size-4" aria-hidden />
+            New campaign
+          </a>
+        }
+      />
       <Notice ok={ok} error={error} />
 
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,400px)]">
-        {campaigns?.length ? (
-          <ul className="grid h-fit gap-4 sm:grid-cols-2">
-            {campaigns.map((c) => (
-              <li key={c.id}>
-                <Link href={`/campaigns/${c.id}`} className="card block h-full transition-shadow hover:shadow-md">
-                  <div className="flex items-start justify-between gap-2">
-                    <h2 className="font-semibold text-slate-900">{c.name}</h2>
-                    <span className={`rounded-full px-2 py-0.5 text-xs font-medium capitalize ${STATUS_STYLE[c.status]}`}>
-                      {c.status}
-                    </span>
-                  </div>
-                  {c.goal && <p className="mt-1 line-clamp-2 text-sm text-slate-600">{c.goal}</p>}
-                  <p className="mt-2 text-xs text-slate-500">
-                    {range(c.start_date, c.end_date)} ·{" "}
-                    {(c.content_items as unknown as { count: number }[])[0]?.count ?? 0} pieces
-                  </p>
-                </Link>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <div className="card flex min-h-48 items-center justify-center text-center text-sm text-slate-500">
-            No campaigns yet. Describe one on the right and the AI can plan and draft it for you.
-          </div>
-        )}
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <StatTile label="Running now" value={running} note={`${board.length} on the board`} />
+        <StatTile label="Need attention" value={needsHelp} note={needsHelp ? "Open them below to see why" : "Nothing needs you"} />
+        <StatTile label="People reached" value={totalReach} note="Across the campaigns below" />
+        <StatTile label="Sign-ups" value={totalSignups} note="Across the campaigns below" />
+      </div>
 
-        <form action={createCampaign} className="card h-fit space-y-4">
-          <h2 className="font-semibold text-brand">New campaign</h2>
-          <div>
-            <label className="label" htmlFor="name">
-              Name
-            </label>
-            <input id="name" name="name" className="input" placeholder="e.g. November resume workshop" required />
+      <Panel title="Campaign board" flush action={<span className="text-xs text-slate-500">Most urgent first</span>}>
+        {board.length ? (
+          <div className="overflow-x-auto">
+            <table className="data-table min-w-[56rem]">
+              <thead>
+                <tr>
+                  <th>Campaign</th>
+                  <th>Health</th>
+                  <th className="w-40">Content</th>
+                  <th className="w-36">Timeline</th>
+                  <th className="w-48">Target</th>
+                  <th className="num">Reached</th>
+                  <th className="num">Sign-ups</th>
+                </tr>
+              </thead>
+              <tbody>
+                {board.map((c) => (
+                  <tr key={c.id}>
+                    <td className="max-w-64">
+                      <Link href={`/campaigns/${c.id}`} className="font-medium text-white hover:underline">
+                        {c.name}
+                      </Link>
+                      <p className="text-xs text-slate-500">{dateRange(c.start_date, c.end_date)}</p>
+                    </td>
+                    <td>
+                      <HealthPill health={c.health} title={c.issues.map((i) => i.text).join("\n") || undefined} />
+                      {c.issues[0] && (
+                        <p className="mt-1 max-w-52 truncate text-xs text-slate-500" title={c.issues.map((i) => i.text).join("\n")}>
+                          {c.issues[0].text}
+                          {c.issues.length > 1 && ` (+${c.issues.length - 1} more)`}
+                        </p>
+                      )}
+                    </td>
+                    <td>
+                      <SegmentedBar segments={pipelineSegments(c.pipeline)} label={`${c.name} content`} compact />
+                      <p className="mt-1 text-xs text-slate-500">
+                        {pieceCount(c.pipeline)} {pieceCount(c.pipeline) === 1 ? "piece" : "pieces"} · {c.pipeline.posted} posted
+                      </p>
+                    </td>
+                    <td>
+                      {c.elapsed !== null && <Meter value={Math.round(c.elapsed * 100)} target={100} label={`${c.name} time gone`} />}
+                      <p className="mt-1 text-xs text-slate-500">{timeText(c.elapsed)}</p>
+                    </td>
+                    <td>
+                      {c.target ? (
+                        <>
+                          <Meter value={c.target.actual} target={c.target.value} label={`${c.name} progress to target`} />
+                          <p className="mt-1 text-xs tabular-nums text-slate-600">{targetText(c.target)}</p>
+                        </>
+                      ) : (
+                        <span className="text-xs text-slate-500">No target</span>
+                      )}
+                    </td>
+                    <td className="num text-white">{c.measured ? formatValue(reach(c.results)) : "–"}</td>
+                    <td className="num text-white">{c.measured ? formatValue(c.results.conversions) : "–"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
-          <div>
-            <label className="label" htmlFor="goal">
-              Goal
-            </label>
-            <textarea
-              id="goal"
-              name="goal"
-              className="input min-h-16"
-              placeholder="e.g. Fill 40 seats at the November 14 workshop"
-            />
-          </div>
-          <div>
-            <label className="label" htmlFor="key_message">
-              Key message and facts
-            </label>
-            <textarea
-              id="key_message"
-              name="key_message"
-              className="input min-h-20"
-              placeholder="What people should know: dates, place, who it is for, how to sign up."
-            />
-          </div>
-          <div>
-            <label className="label" htmlFor="audience">
-              Audience
-            </label>
-            <select id="audience" name="audience" className="input">
-              {AUDIENCES.map((a) => (
-                <option key={a}>{a}</option>
-              ))}
-            </select>
-          </div>
-          <fieldset>
-            <legend className="label">Channels</legend>
-            <div className="grid grid-cols-2 gap-2">
-              {CHANNELS.map((channel) => (
-                <label
-                  key={channel.id}
-                  className="flex cursor-pointer items-center gap-2 rounded-md border border-slate-200 px-2.5 py-2 text-sm has-checked:border-brand has-checked:bg-brand/5"
-                >
-                  <input
-                    type="checkbox"
-                    name="channels"
-                    value={channel.id}
-                    defaultChecked={["linkedin", "facebook", "email"].includes(channel.id)}
-                    className="accent-brand"
-                  />
-                  {channel.label}
-                </label>
-              ))}
+        ) : (
+          <p className="px-5 py-10 text-center text-sm text-slate-500">
+            No campaigns running or coming up. Describe one below and the AI can plan and draft it for you.
+          </p>
+        )}
+      </Panel>
+
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,420px)]">
+        <Panel title={`Finished earlier${earlier.length ? ` (${earlier.length})` : ""}`} flush className="h-fit">
+          {earlier.length ? (
+            <div className="overflow-x-auto">
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>Campaign</th>
+                    <th>Dates</th>
+                    <th className="num">Pieces</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {earlier.map((c) => (
+                    <tr key={c.id}>
+                      <td>
+                        <Link href={`/campaigns/${c.id}`} className="font-medium text-white hover:underline">
+                          {c.name}
+                        </Link>
+                      </td>
+                      <td className="whitespace-nowrap text-slate-500">{dateRange(c.start_date, c.end_date)}</td>
+                      <td className="num">{(c.content_items as unknown as { count: number }[])[0]?.count ?? 0}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
-          </fieldset>
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="label" htmlFor="start_date">
-                Starts
-              </label>
-              <input id="start_date" name="start_date" type="date" className="input" />
-            </div>
-            <div>
-              <label className="label" htmlFor="end_date">
-                Ends
-              </label>
-              <input id="end_date" name="end_date" type="date" className="input" />
-            </div>
+          ) : (
+            <p className="px-5 py-8 text-center text-sm text-slate-500">
+              Campaigns that ended more than 30 days ago move here, so the board stays about what is happening now.
+            </p>
+          )}
+        </Panel>
+
+        <form id="new" action={createCampaign} className="panel h-fit scroll-mt-20">
+          <div className="panel-head">
+            <h2 className="panel-title">New campaign</h2>
           </div>
-          <button className="btn w-full">Create campaign</button>
+          <div className="panel-body space-y-4">
+            <CampaignFields idPrefix="new-" />
+            <button className="btn w-full">Create campaign</button>
+          </div>
         </form>
       </div>
     </div>

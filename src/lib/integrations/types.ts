@@ -1,3 +1,4 @@
+import { assertPublicUrl } from "@/lib/safe-fetch";
 import type { ToolDef } from "@/lib/tools/types";
 
 export type IntegrationField = {
@@ -45,6 +46,8 @@ export function httpsUrl(value: string, allowedHostSuffix?: string): URL {
   if (allowedHostSuffix && !url.hostname.endsWith(allowedHostSuffix)) {
     throw new Error(`The URL must be on ${allowedHostSuffix}`);
   }
+  // Refuses local names and private addresses; safeFetch checks again after looking the name up.
+  assertPublicUrl(url);
   return url;
 }
 

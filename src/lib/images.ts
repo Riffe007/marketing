@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { IMAGE_SIZES, storeFile, withUrl, type MediaItem, type MediaView } from "@/lib/media";
 import { resolveModel } from "@/lib/models";
 import { audit, recordUsage } from "@/lib/policy";
+import { safeFetch } from "@/lib/safe-fetch";
 
 export type ImageSize = (typeof IMAGE_SIZES)[number]["id"];
 
@@ -28,7 +29,10 @@ export async function generateImage(
   if (output?.b64_json) {
     bytes = Buffer.from(output.b64_json, "base64");
   } else if (output?.url) {
-    bytes = Buffer.from(await (await fetch(output.url)).arrayBuffer());
+    // The provider chooses this address, so it gets the same checks as any address typed in.
+    const res = await safeFetch(output.url, { signal: AbortSignal.timeout(60_000) });
+    if (!res.ok) throw new Error("The image could not be downloaded from the provider.");
+    bytes = Buffer.from(await res.arrayBuffer());
   } else {
     throw new Error("The model did not return an image.");
   }
