@@ -1,12 +1,12 @@
 import { MediaStudio } from "@/components/media-studio";
 import { requireProfile } from "@/lib/auth";
 import { VIDEO_SECONDS, VIDEO_SIZES, listMedia } from "@/lib/media";
-import { listModels } from "@/lib/models";
+import { usableModels } from "@/lib/models";
 
 export default async function VideoPage() {
   const { supabase, profile } = await requireProfile();
   const [models, items] = await Promise.all([
-    listModels(supabase, true, "video"),
+    usableModels(supabase, "video", profile.id),
     listMedia(supabase, profile.id, "video"),
   ]);
 

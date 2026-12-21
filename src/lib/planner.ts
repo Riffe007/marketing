@@ -82,7 +82,7 @@ export async function planCampaign(
         .join("\n")}`
     : "";
 
-  const { chat, model } = await resolveChat(db);
+  const { chat, model } = await resolveChat(db, null, author.id);
   // A time limit, so a stalled request fails with a clear error well inside the server's own limit.
   const completion = await chat.complete({
     model,

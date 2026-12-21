@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import { requireProfile } from "@/lib/auth";
-import { listModels } from "@/lib/models";
+import { usableModels } from "@/lib/models";
 import { can } from "@/lib/policy";
 import type { Site } from "@/lib/sites";
 import { Builder } from "./builder";
@@ -11,7 +11,7 @@ export default async function SitePage({ params }: PageProps<"/sites/[id]">) {
   const { data } = await supabase.from("sites").select("*").eq("id", id).maybeSingle();
   const site = data as Site | null;
   if (!site) notFound();
-  const models = await listModels(supabase, true, "chat");
+  const models = await usableModels(supabase, "chat", profile.id);
   const { data: othersCanApprove } = await supabase.rpc("other_approver_exists");
   const isOwner = site.owner_id === profile.id;
 

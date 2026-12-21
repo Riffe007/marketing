@@ -778,7 +778,7 @@ export async function extractDocumentGraph(
       documentId,
       facts: new Set((kept ?? []).map((f) => factKey(f.subject_id, f.property_id, f.object_id))),
     };
-    const { chat, model } = options.model ?? (await resolveChat(db));
+    const { chat, model } = options.model ?? (await resolveChat(db, null, null));
     const system = systemPrompt(ontology);
 
     let unreadable = 0;
@@ -895,7 +895,7 @@ export async function processGraphBacklog(
 
     let model: ResolvedChat;
     try {
-      model = await resolveChat(db);
+      model = await resolveChat(db, null, null);
       await embeddingClient(db);
     } catch (error) {
       return { ...result, reason: error instanceof Error ? error.message : "No AI model is set up." };

@@ -1,12 +1,12 @@
 import { MediaStudio } from "@/components/media-studio";
 import { requireProfile } from "@/lib/auth";
 import { IMAGE_SIZES, listMedia } from "@/lib/media";
-import { listModels } from "@/lib/models";
+import { usableModels } from "@/lib/models";
 
 export default async function ImagesPage() {
   const { supabase, profile } = await requireProfile();
   const [models, items] = await Promise.all([
-    listModels(supabase, true, "image"),
+    usableModels(supabase, "image", profile.id),
     listMedia(supabase, profile.id, "image"),
   ]);
 

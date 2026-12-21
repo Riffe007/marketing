@@ -26,7 +26,7 @@ import {
   providerSecret,
   type ProviderRow,
 } from "@/lib/models";
-import { audit, can, type Capability } from "@/lib/policy";
+import { ROLES, audit, can, type Capability } from "@/lib/policy";
 import {
   SECRETS_SETUP_MESSAGE,
   deleteSecret,
@@ -68,6 +68,10 @@ export async function addProvider(formData: FormData) {
   const baseUrl = text(formData, "base_url");
   const apiKey = text(formData, "api_key");
   const modelId = text(formData, "model_id");
+  const kind = MODEL_KINDS.find((k) => k.id === text(formData, "kind"))?.id ?? "chat";
+  if (modelId && kind !== "chat" && preset.id === "anthropic") {
+    back("/models", "error", "Claude writes and chats but does not make images or video. Add an OpenAI model for those.");
+  }
 
   const urlProblem = checkBaseUrl(baseUrl);
   if (urlProblem) back("/models", "error", urlProblem);
@@ -83,10 +87,14 @@ export async function addProvider(formData: FormData) {
 
   if (apiKey) await setSecret(providerSecret(provider.id), apiKey);
   if (modelId) {
+    // The first writing model becomes the default one.
+    const { count } = await supabase.from("llm_models").select("id", { count: "exact", head: true }).eq("is_default", true);
     await supabase.from("llm_models").insert({
       provider_id: provider.id,
       model_id: modelId,
+      kind,
       label: text(formData, "label") || `${modelId} (${name})`,
+      is_default: kind === "chat" && !count,
     });
   }
 
@@ -102,6 +110,27 @@ export async function updateProvider(formData: FormData) {
   const { data } = await supabase.from("llm_providers").select("*").eq("id", id).maybeSingle();
   const provider = data as ProviderRow | null;
   if (!provider) return back("/models", "error", "That provider no longer exists.");
+  // Someone's personal account: an admin may remove it, never read, test or change its key.
+  if (provider.owner_id && intent !== "delete") {
+    return back("/models", "error", "That is someone's personal account. You can remove it, but not change it.");
+  }
+
+  if (intent === "access") {
+    const everyone = text(formData, "access") !== "limited";
+    const roles = everyone ? [] : formData.getAll("roles").map(String).filter((r) => (ROLES as readonly string[]).includes(r) && r !== "admin");
+    const users = everyone ? [] : [...new Set(formData.getAll("users").map(String).filter((u) => /^[0-9a-f-]{36}$/i.test(u)))];
+    if (!everyone && !roles.length && !users.length) {
+      return back("/models", "error", `Choose who may use ${provider.name}, or let everyone use it.`);
+    }
+    const { error } = await supabase
+      .from("llm_providers")
+      .update({ allowed_roles: roles, allowed_users: users })
+      .eq("id", id);
+    if (error) return back("/models", "error", error.message);
+    void audit(supabase, { actorId: user.id, type: "provider.access", detail: { name: provider.name, roles, people: users.length } });
+    revalidatePath("/models");
+    return back("/models", "ok", everyone ? `Everyone may use ${provider.name}.` : `${provider.name} is limited to the people you chose, plus admins.`);
+  }
 
   if (intent === "save-key") {
     const apiKey = text(formData, "api_key");
@@ -141,7 +170,11 @@ export async function updateProvider(formData: FormData) {
     const { error } = await supabase.from("llm_providers").delete().eq("id", id);
     if (error) return back("/models", "error", error.message);
     await deleteSecret(providerSecret(id));
-    void audit(supabase, { actorId: user.id, type: "provider.removed", detail: { name: provider.name } });
+    void audit(supabase, {
+      actorId: user.id,
+      type: "provider.removed",
+      detail: { name: provider.name, personal: Boolean(provider.owner_id) },
+    });
     revalidatePath("/models");
     return back("/models", "ok", `${provider.name} and its models were removed.`);
   }

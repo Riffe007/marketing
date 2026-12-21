@@ -121,7 +121,7 @@ export async function handleAgentRequest(request: Request, agentId: string | nul
   }
 
   try {
-    const resolved = await resolveChat(supabase, agent.model_id);
+    const resolved = await resolveChat(supabase, agent.model_id, user.id);
 
     const toolbox = await loadToolbox(supabase);
     // The chat may use everything that is connected; an agent only what it was given.

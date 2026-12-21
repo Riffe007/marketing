@@ -38,7 +38,7 @@ export async function POST(request: Request) {
 
   try {
     const summary = digest(pieces, benchmarks);
-    const { chat, model } = await resolveChat(supabase);
+    const { chat, model } = await resolveChat(supabase, null, user.id);
     const stream = chat.stream({
       model,
       messages: [

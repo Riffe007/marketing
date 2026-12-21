@@ -36,7 +36,7 @@ export async function POST(request: Request, { params }: RouteContext<"/api/site
       console.error("Knowledge base retrieval failed", error);
     }
 
-    const { chat, model } = await resolveChat(supabase, typeof body.modelId === "string" ? body.modelId : null);
+    const { chat, model } = await resolveChat(supabase, typeof body.modelId === "string" ? body.modelId : null, user.id);
     const stream = chat.stream({
       model,
       messages: [

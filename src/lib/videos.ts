@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { VIDEO_SECONDS, VIDEO_SIZES, storeFile, type MediaItem } from "@/lib/media";
-import { resolveModel } from "@/lib/models";
+import { resolveModel, resolveModelById } from "@/lib/models";
 import { audit, recordUsage } from "@/lib/policy";
 
 export type VideoSize = (typeof VIDEO_SIZES)[number]["id"];
@@ -20,7 +20,7 @@ export async function startVideo(
   const size = VIDEO_SIZES.find((s) => s.id === options.size)?.id ?? "1280x720";
   const seconds = VIDEO_SECONDS.find((s) => s === options.seconds) ?? "4";
 
-  const resolved = await resolveModel(supabase, options.modelId ?? null, "video");
+  const resolved = await resolveModel(supabase, options.modelId ?? null, "video", userId);
   const job = await resolved.client.videos.create({
     model: resolved.model,
     prompt,
@@ -65,7 +65,10 @@ export async function checkVideo(db: SupabaseClient, item: MediaItem): Promise<V
     return { item: (updated ?? { ...item, ...changes }) as MediaItem, progress: 100 };
   };
   try {
-    const { client } = await resolveModel(db, item.model_ref, "video");
+    // Finish with the account the video was started on.
+    const { client } = item.model_ref
+      ? await resolveModelById(db, item.model_ref)
+      : await resolveModel(db, null, "video", item.user_id);
     const job = await client.videos.retrieve(item.job_id);
     if (job.status === "failed") {
       return finish({ status: "failed", error: job.error?.message ?? "The model could not make this video." });

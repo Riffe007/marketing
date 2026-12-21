@@ -2,15 +2,15 @@ import { AgentForm } from "@/components/agent-form";
 import { Notice } from "@/components/notice";
 import { AGENT_TEMPLATES } from "@/lib/agent-templates";
 import { requireProfile } from "@/lib/auth";
-import { listModels } from "@/lib/models";
+import { usableModels } from "@/lib/models";
 import { loadToolbox } from "@/lib/tools";
 
 export default async function NewAgentPage({ searchParams }: PageProps<"/agents/new">) {
-  const { supabase } = await requireProfile();
+  const { supabase, profile } = await requireProfile();
   const { template: templateId, error } = await searchParams;
   const template = AGENT_TEMPLATES.find((t) => t.id === templateId);
 
-  const [models, toolbox] = await Promise.all([listModels(supabase, true, "chat"), loadToolbox(supabase)]);
+  const [models, toolbox] = await Promise.all([usableModels(supabase, "chat", profile.id), loadToolbox(supabase)]);
 
   return (
     <div className="mx-auto max-w-5xl space-y-6">

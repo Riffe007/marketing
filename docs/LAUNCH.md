@@ -77,6 +77,8 @@ Sign in as an admin and work down the sidebar:
    - Add a model: `claude-opus-5-5`. Use it for writing, chat, agents and plans.
    - Add a provider called OpenAI, paste its key and press **Test**.
    - Use OpenAI models for images and video. Knowledge search uses OpenAI automatically.
+   - **More than one account (optional).** Add the same company again under another name, such as "OpenAI – Events team", with that team's key. Under **Who can use it**, limit an account to some roles or named people. Admins can always use every shared account. Everyone else sees only the models they may use.
+   - **Someone on their own key (optional).** Only an admin decides this, per person, on the People screen: switch them from "SAVI's AI accounts" to "Their own AI key". They then paste their own OpenAI, Claude or Gemini key on their profile and use only that, billed to them. Until they add it, AI features don't work for them. Admins see who is on their own key and whether they've added one, and can remove a key, but can't read or change it. Switching them back puts them on SAVI's accounts again. Knowledge search still uses SAVI's OpenAI account.
 3. **Integrations.**
    - **Resend:** paste the API key and a From address on the verified domain, such as `hub@savivets.org`.
    - **Webhooks:** connect posting tools (for example Zapier or Make) to reach social channels.
@@ -117,6 +119,8 @@ Afterwards, delete the test campaign and content.
 |---|---|
 | Add or remove a person, change a role | People |
 | Replace an AI key, or switch models | AI models: paste the new key over the old one, press Test |
+| Give a team its own AI account, or limit who may use one | AI models → add the account → **Who can use it** |
+| Move someone onto their own AI key, or back | People → "Their own AI key" / "SAVI's AI accounts"; they add the key on their profile |
 | Connect a new tool, approve a requested integration | Integrations |
 | See that scheduled posts and automations are running | Settings → Scheduler (latest call and status). **Run now** forces a run. |
 | See what happened and who did it | Activity |

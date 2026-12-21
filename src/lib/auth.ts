@@ -12,6 +12,8 @@ export type Profile = {
   signoff: string | null;
   role: Role;
   active: boolean;
+  /** "individual": an admin has this person on their own AI key instead of SAVI's shared accounts. */
+  ai_key_mode: "shared" | "individual";
 };
 
 export const requireProfile = cache(async () => {
