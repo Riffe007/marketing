@@ -19,7 +19,7 @@ export async function generateImage(
   if (!prompt) throw new Error("Describe the image you want.");
   const size = IMAGE_SIZES.find((s) => s.id === options.size)?.id ?? "1024x1024";
 
-  const resolved = await resolveModel(supabase, options.modelId ?? null, "image");
+  const resolved = await resolveModel(supabase, options.modelId ?? null, "image", userId);
   const result = options.reference
     ? await resolved.client.images.edit({ model: resolved.model, prompt, image: options.reference, size })
     : await resolved.client.images.generate({ model: resolved.model, prompt, size });

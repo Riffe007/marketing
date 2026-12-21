@@ -178,7 +178,7 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
           </form>
         </Panel>
 
-        <Panel title="Sign-up and AI limits">
+        <Panel title="Sign-up, AI limits and personal keys">
           <form action={saveSettings} className="space-y-4">
             <div>
               <label className="label" htmlFor="allowed_email_domains">
@@ -226,6 +226,21 @@ export default async function SettingsPage({ searchParams }: PageProps<"/setting
               </div>
             </div>
             <p className="text-xs text-slate-500">0 turns a limit off. The limits keep a lost password or a runaway automation from running up the AI bill.</p>
+            <label className="flex items-start gap-2 text-sm text-slate-300">
+              <input
+                type="checkbox"
+                name="personal_ai_keys"
+                className="mt-1"
+                defaultChecked={settings.personalAiKeys}
+              />
+              <span>
+                Let people add their own AI keys
+                <span className="block text-xs text-slate-500">
+                  Each person can then paste their own OpenAI, Claude or Gemini key on their profile. Only they can use
+                  it, and it is billed to them. Shared accounts and who may use them are set under AI models.
+                </span>
+              </span>
+            </label>
             <button className="btn-primary">Save settings</button>
           </form>
         </Panel>

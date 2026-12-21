@@ -54,7 +54,7 @@ export async function POST(request: Request) {
       console.error("Knowledge base retrieval failed", error);
     }
 
-    const { chat, model } = await resolveChat(supabase, str(body.modelId, 60) || null);
+    const { chat, model } = await resolveChat(supabase, str(body.modelId, 60) || null, user.id);
     const stream = chat.stream({ model, messages: buildMessages(input, profile, context) });
 
     let outputChars = 0;

@@ -3,7 +3,10 @@ import Anthropic from "@anthropic-ai/sdk";
 import OpenAI from "openai";
 import { ClaudeChat, OpenAIChat, type ChatClient } from "@/lib/ai/chat";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import type { Role } from "@/lib/policy";
 import { getSecret, savedSecretNames } from "@/lib/secrets";
+import { getSettings } from "@/lib/settings";
+import { createAdminClient } from "@/lib/supabase/admin";
 
 export { PROVIDER_PRESETS } from "@/lib/provider-presets";
 
@@ -13,7 +16,31 @@ export type ProviderRow = {
   preset: string;
   base_url: string | null;
   key_env: string | null;
+  /** Set on a personal account: only this person may use it. */
+  owner_id: string | null;
+  /** Shared accounts only: who may use it. Both empty means everyone. */
+  allowed_roles: string[];
+  allowed_users: string[];
 };
+
+/** Who is asking for a model: a person, or null for the hub's own background work. */
+export type ModelUser = { id: string; role: Role } | null;
+
+export const isPersonal = (provider: Pick<ProviderRow, "owner_id">) => Boolean(provider.owner_id);
+
+/**
+ * The same rule as the database's can_use_provider. Background work (no person) uses shared
+ * accounts only. Admins may use every shared account. A personal account is its owner's alone,
+ * and only while personal keys are allowed.
+ */
+export function canUseProvider(provider: ProviderRow, user: ModelUser, personalKeysAllowed: boolean): boolean {
+  if (provider.owner_id) return personalKeysAllowed && user !== null && provider.owner_id === user.id;
+  if (!user) return true;
+  const roles = provider.allowed_roles ?? [];
+  const users = provider.allowed_users ?? [];
+  if (roles.length === 0 && users.length === 0) return true;
+  return user.role === "admin" || roles.includes(user.role) || users.includes(user.id);
+}
 
 export const MODEL_KINDS = [
   { id: "chat", label: "Writing and chat" },
@@ -39,11 +66,11 @@ export const providerSecret = (providerId: string) => `provider:${providerId}`;
 
 export type KeySource = "hub" | "server" | "missing";
 
-/** The provider's key: one saved in the hub wins, else the server variable. */
+/** The provider's key: one saved in the hub wins, else the server variable (shared accounts only). */
 export async function providerKey(provider: ProviderRow): Promise<string | null> {
   const saved = await getSecret(providerSecret(provider.id));
   if (saved) return saved;
-  if (provider.key_env && KEY_ENV_PATTERN.test(provider.key_env)) {
+  if (!provider.owner_id && provider.key_env && KEY_ENV_PATTERN.test(provider.key_env)) {
     return process.env[provider.key_env] || null;
   }
   return null;
@@ -63,7 +90,7 @@ export async function listProvidersWithStatus(supabase: SupabaseClient) {
   return providers.map((provider) => {
     const keySource: KeySource = saved.has(providerSecret(provider.id))
       ? "hub"
-      : provider.key_env && KEY_ENV_PATTERN.test(provider.key_env) && process.env[provider.key_env]
+      : !provider.owner_id && provider.key_env && KEY_ENV_PATTERN.test(provider.key_env) && process.env[provider.key_env]
         ? "server"
         : "missing";
     return { ...provider, keySource };
@@ -84,6 +111,49 @@ export async function listModels(
   if (kind) query = query.eq("kind", kind);
   const { data } = await query;
   return (data ?? []) as ModelRow[];
+}
+
+/** Looks up a person's role, for choosing which models they may use. */
+export async function modelUser(userId: string | null): Promise<ModelUser> {
+  if (!userId) return null;
+  const db = createAdminClient();
+  const { data } = db ? await db.from("profiles").select("role").eq("id", userId).maybeSingle() : { data: null };
+  return { id: userId, role: ((data?.role as Role | undefined) ?? "advisor") };
+}
+
+/**
+ * The switched-on models of a kind that this person may use: the default first, then shared
+ * ones, then their personal ones. userId null means the hub's own background work.
+ */
+export async function usableModels(supabase: SupabaseClient, kind: ModelKind, userId: string | null) {
+  const [models, settings, user] = await Promise.all([
+    listModels(supabase, true, kind),
+    getSettings(),
+    modelUser(userId),
+  ]);
+  return models
+    .filter((m) => canUseProvider(m.llm_providers, user, settings.personalAiKeys))
+    .sort((a, b) => Number(b.is_default) - Number(a.is_default) || Number(isPersonal(a.llm_providers)) - Number(isPersonal(b.llm_providers)))
+    .map((m) => (isPersonal(m.llm_providers) ? { ...m, label: `${m.label} (your key)` } : m));
+}
+
+/** "Everyone", or who a shared account is limited to, for the screens. */
+export const ROLE_GROUPS: Record<Role, string> = {
+  advisor: "Advisors",
+  manager: "Managers",
+  board: "Board members",
+  admin: "Admins",
+};
+
+export function accessSummary(provider: ProviderRow, names: Map<string, string>) {
+  const roles = provider.allowed_roles ?? [];
+  const users = provider.allowed_users ?? [];
+  if (!roles.length && !users.length) return "Everyone";
+  const parts = [
+    ...roles.map((r) => ROLE_GROUPS[r as Role] ?? r),
+    ...users.map((u) => names.get(u) ?? "a former member"),
+  ];
+  return `Admins and ${parts.join(", ")}`;
 }
 
 /**
@@ -121,10 +191,11 @@ const KIND_NAMES: Record<ModelKind, string> = { chat: "AI", image: "image", vide
 /** Picks the requested model of this kind, else the default (or first) one. */
 export async function resolveModel(
   supabase: SupabaseClient,
-  id?: string | null,
-  kind: ModelKind = "chat",
+  id: string | null | undefined,
+  kind: ModelKind,
+  userId: string | null,
 ): Promise<ResolvedModel & { id: string }> {
-  const { row, apiKey } = await pickModel(supabase, id, kind);
+  const { row, apiKey } = await pickModel(supabase, id, kind, userId);
   if (isClaude(row.llm_providers)) {
     throw new Error(`${row.label} is a Claude model, and Claude does not make ${KIND_NAMES[kind]}s. Choose an OpenAI model for this under Models.`);
   }
@@ -132,16 +203,31 @@ export async function resolveModel(
 }
 
 /** The chat model to write with: the requested one, else the default (or first). */
-export async function resolveChat(supabase: SupabaseClient, id?: string | null): Promise<ResolvedChat> {
-  const { row, apiKey } = await pickModel(supabase, id, "chat");
+export async function resolveChat(
+  supabase: SupabaseClient,
+  id: string | null | undefined,
+  userId: string | null,
+): Promise<ResolvedChat> {
+  const { row, apiKey } = await pickModel(supabase, id, "chat", userId);
   return { id: row.id, chat: chatClientFor(row.llm_providers, apiKey), model: row.model_id, label: row.label };
 }
 
-async function pickModel(supabase: SupabaseClient, id: string | null | undefined, kind: ModelKind) {
-  const models = await listModels(supabase, true, kind);
+/** The exact model a job was started with, whoever may use it now (to finish that job). */
+export async function resolveModelById(db: SupabaseClient, id: string): Promise<ResolvedModel> {
+  const { data } = await db.from("llm_models").select("*, llm_providers(*)").eq("id", id).maybeSingle();
+  const row = data as ModelRow | null;
+  if (!row) throw new Error("The model this was made with has been removed.");
+  const apiKey = await providerKey(row.llm_providers);
+  if (!apiKey) throw new Error(`${row.label} has no API key any more.`);
+  return { client: clientFor(row.llm_providers, apiKey), model: row.model_id, label: row.label };
+}
+
+/** The requested model if this person may use it, else the first they may use. */
+async function pickModel(supabase: SupabaseClient, id: string | null | undefined, kind: ModelKind, userId: string | null) {
+  const models = await usableModels(supabase, kind, userId);
   const row = (id && models.find((m) => m.id === id)) || models[0];
   if (!row) {
-    throw new Error(`No ${KIND_NAMES[kind]} model is set up yet. An admin can add one under Models.`);
+    throw new Error(`No ${KIND_NAMES[kind]} model is available to you yet. An admin can add one under AI models.`);
   }
   const apiKey = await providerKey(row.llm_providers);
   if (!apiKey) {
@@ -154,8 +240,10 @@ async function pickModel(supabase: SupabaseClient, id: string | null | undefined
 
 /** Knowledge base search always uses OpenAI embeddings, so it needs the OpenAI provider's key. */
 export async function embeddingClient(supabase: SupabaseClient): Promise<OpenAI> {
-  const providers = await listProviders(supabase);
-  const openaiProvider = providers.find((p) => p.preset === "openai");
+  // Shared accounts only, preferring one open to everyone: search serves the whole hub.
+  const shared = (await listProviders(supabase)).filter((p) => p.preset === "openai" && !p.owner_id);
+  const openaiProvider =
+    shared.find((p) => !(p.allowed_roles ?? []).length && !(p.allowed_users ?? []).length) ?? shared[0];
   const apiKey =
     (openaiProvider && (await providerKey(openaiProvider))) || process.env.OPENAI_API_KEY || null;
   if (!apiKey) {

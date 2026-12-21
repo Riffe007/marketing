@@ -1,6 +1,6 @@
 import { AgentChat } from "@/components/agent-chat";
 import { requireProfile } from "@/lib/auth";
-import { listModels } from "@/lib/models";
+import { usableModels } from "@/lib/models";
 
 const STARTERS = [
   "Create a full LinkedIn ad for our next transition workshop, with an image",
@@ -10,8 +10,8 @@ const STARTERS = [
 ];
 
 export default async function ChatPage() {
-  const { supabase } = await requireProfile();
-  const models = await listModels(supabase, true, "chat");
+  const { supabase, profile } = await requireProfile();
+  const models = await usableModels(supabase, "chat", profile.id);
   return (
     <AgentChat
       endpoint="/api/chat"

@@ -85,7 +85,7 @@ export const HUB_TOOLS: ToolDef[] = [
       } catch (error) {
         console.error("Knowledge base retrieval failed", error);
       }
-      const { chat, model } = await resolveChat(ctx.supabase);
+      const { chat, model } = await resolveChat(ctx.supabase, null, ctx.userId);
       const request = siteRequest({ name, brief, assets, context });
       const completion = await chat.complete({
         model,

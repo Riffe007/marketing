@@ -21,7 +21,7 @@ import { StatusBadge } from "@/components/status-badge";
 import { requireProfile, type Profile } from "@/lib/auth";
 import { channelLabel } from "@/lib/channels";
 import { findInsights, type Finding } from "@/lib/insights";
-import { listModels, listProvidersWithStatus } from "@/lib/models";
+import { listProvidersWithStatus, usableModels } from "@/lib/models";
 import { TARGET_LABELS, buckets, loadCampaignBoard, loadOperations, seriesOver, type Check } from "@/lib/monitoring";
 import { can } from "@/lib/policy";
 import { loadBenchmarks, loadPieces } from "@/lib/report-data";
@@ -515,7 +515,7 @@ async function loadSetup(supabase: SupabaseClient, profile: Profile): Promise<Se
   if (!can(profile, "models.manage")) return [];
   const [providers, models, docs, agents] = await Promise.all([
     listProvidersWithStatus(supabase),
-    listModels(supabase, true, "chat"),
+    usableModels(supabase, "chat", null),
     supabase.from("kb_documents").select("id", { count: "exact", head: true }),
     supabase.from("agents").select("id", { count: "exact", head: true }),
   ]);

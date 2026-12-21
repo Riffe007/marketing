@@ -1,5 +1,5 @@
 import { requireProfile } from "@/lib/auth";
-import { listModels } from "@/lib/models";
+import { usableModels } from "@/lib/models";
 import { Generator } from "./generator";
 import { can } from "@/lib/policy";
 
@@ -12,7 +12,7 @@ export default async function CreatePage({ searchParams }: PageProps<"/create">)
       : { data: null };
   const [{ count }, models] = await Promise.all([
     supabase.from("kb_documents").select("id", { count: "exact", head: true }),
-    listModels(supabase, true, "chat"),
+    usableModels(supabase, "chat", profile.id),
   ]);
 
   return (

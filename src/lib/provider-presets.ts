@@ -47,3 +47,6 @@ export const PROVIDER_PRESETS = [
     keyHelp: "Use the key and base URL from the provider's documentation.",
   },
 ] as const;
+
+/** The providers a person may add their own key for: the known ones, not a custom address. */
+export const PERSONAL_PRESETS = PROVIDER_PRESETS.filter((p) => p.id !== "custom");
