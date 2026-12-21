@@ -1,22 +1,19 @@
 import { NextResponse } from "next/server";
-import type { Profile } from "@/lib/auth";
 import { retrieveContext, type KbMatch } from "@/lib/kb";
-import { resolveModel } from "@/lib/models";
+import { resolveChat } from "@/lib/models";
 import { audit, recordUsage, reviewOutgoingText } from "@/lib/policy";
 import { SAVI_RULES } from "@/lib/prompt";
 import { SITE_DESIGNER_PROMPT, siteRequest, type SiteAsset } from "@/lib/sites";
-import { createClient } from "@/lib/supabase/server";
+import { requireApiUser, userMessage } from "@/lib/api-auth";
 
 export const maxDuration = 300;
 
 /** Builds a page from its brief, or applies a requested change to the current page. Streams the HTML. */
 export async function POST(request: Request, { params }: RouteContext<"/api/sites/[id]/generate">) {
   const { id } = await params;
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return NextResponse.json({ error: "Not signed in" }, { status: 401 });
+  const auth = await requireApiUser("text");
+  if (auth.error) return auth.error;
+  const { supabase, user, profile } = auth;
 
   const { data: site } = await supabase.from("sites").select("id, name, brief, owner_id").eq("id", id).maybeSingle();
   if (!site) return NextResponse.json({ error: "Page not found" }, { status: 404 });
@@ -28,11 +25,7 @@ export async function POST(request: Request, { params }: RouteContext<"/api/site
     .filter((a: SiteAsset) => typeof a?.url === "string" && /^https?:\/\//.test(a.url))
     .slice(0, 30);
 
-  const { data: profile } = await supabase.from("profiles").select("role").eq("id", user.id).maybeSingle();
-  const review = reviewOutgoingText(`${site.brief ?? ""}\n${instruction}`, {
-    id: user.id,
-    role: (profile as Profile | null)?.role ?? "advisor",
-  });
+  const review = reviewOutgoingText(`${site.brief ?? ""}\n${instruction}`, { id: user.id, role: profile.role });
   if (review.blocked) return NextResponse.json({ error: review.blocked }, { status: 422 });
 
   try {
@@ -43,10 +36,9 @@ export async function POST(request: Request, { params }: RouteContext<"/api/site
       console.error("Knowledge base retrieval failed", error);
     }
 
-    const { client, model } = await resolveModel(supabase, typeof body.modelId === "string" ? body.modelId : null);
-    const stream = await client.chat.completions.create({
+    const { chat, model } = await resolveChat(supabase, typeof body.modelId === "string" ? body.modelId : null);
+    const stream = chat.stream({
       model,
-      stream: true,
       messages: [
         { role: "system", content: `${SAVI_RULES}\n\n${SITE_DESIGNER_PROMPT}` },
         {
@@ -61,12 +53,9 @@ export async function POST(request: Request, { params }: RouteContext<"/api/site
     const readable = new ReadableStream<Uint8Array>({
       async start(controller) {
         try {
-          for await (const chunk of stream) {
-            const text = chunk.choices[0]?.delta?.content;
-            if (text) {
-              outputChars += text.length;
-              controller.enqueue(encoder.encode(text));
-            }
+          for await (const text of stream) {
+            outputChars += text.length;
+            controller.enqueue(encoder.encode(text));
           }
         } catch (error) {
           console.error("Site generation stream failed", error);
@@ -87,7 +76,7 @@ export async function POST(request: Request, { params }: RouteContext<"/api/site
     });
   } catch (error) {
     console.error("Site generation failed", error);
-    const message = error instanceof Error ? error.message : "The page could not be built.";
+    const message = userMessage(error, "The page could not be built. Try again in a moment.");
     return NextResponse.json({ error: message }, { status: 500 });
   }
 }

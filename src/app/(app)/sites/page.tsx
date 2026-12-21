@@ -15,7 +15,7 @@ export default async function SitesPage({ searchParams }: PageProps<"/sites">) {
   return (
     <div className="space-y-4">
       <div>
-        <h1 className="text-2xl font-semibold text-brand">Websites</h1>
+        <h1 className="text-2xl font-semibold text-brand">Landing pages</h1>
         <p className="mt-1 max-w-3xl text-sm text-slate-600">
           Describe a page and the AI builds it. Add your own pictures and videos, change it by
           asking or by clicking on the page, and publish it once it is approved.

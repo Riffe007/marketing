@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { VIDEO_SECONDS, VIDEO_SIZES, type MediaItem } from "@/lib/media";
+import { VIDEO_SECONDS, VIDEO_SIZES, storeFile, type MediaItem } from "@/lib/media";
 import { resolveModel } from "@/lib/models";
 import { audit, recordUsage } from "@/lib/policy";
 
@@ -49,4 +49,57 @@ export async function startVideo(
     detail: { model: resolved.model, size, seconds, fromImage: Boolean(options.reference), prompt },
   });
   return item as MediaItem;
+}
+
+export type VideoCheck = { item: MediaItem; progress: number; warning?: string };
+
+/**
+ * Asks the provider how a video is getting on, and saves the file once it is finished. Used by
+ * the Video screen while someone watches, and by the scheduler for videos nobody waited for.
+ * A failed check is not a failed video: the item stays "processing" and is asked about again.
+ */
+export async function checkVideo(db: SupabaseClient, item: MediaItem): Promise<VideoCheck> {
+  if (item.status !== "processing" || !item.job_id) return { item, progress: 100 };
+  const finish = async (changes: Partial<MediaItem>) => {
+    const { data: updated } = await db.from("media_items").update(changes).eq("id", item.id).select("*").single();
+    return { item: (updated ?? { ...item, ...changes }) as MediaItem, progress: 100 };
+  };
+  try {
+    const { client } = await resolveModel(db, item.model_ref, "video");
+    const job = await client.videos.retrieve(item.job_id);
+    if (job.status === "failed") {
+      return finish({ status: "failed", error: job.error?.message ?? "The model could not make this video." });
+    }
+    if (job.status !== "completed") return { item, progress: job.progress ?? 0 };
+
+    const file = await client.videos.downloadContent(item.job_id);
+    const path = `${item.user_id}/${item.id}.mp4`;
+    await storeFile(db, path, await file.arrayBuffer(), "video/mp4");
+    return finish({ status: "ready", storage_path: path });
+  } catch (error) {
+    console.error("Video status check failed", error);
+    // Videos the provider has long forgotten are marked failed rather than asked about for ever.
+    if (Date.now() - new Date(item.created_at).getTime() > 24 * 60 * 60 * 1000) {
+      return finish({ status: "failed", error: "The video could not be collected from the provider." });
+    }
+    return { item, progress: 0, warning: "Could not check on the video. It will be checked again." };
+  }
+}
+
+/** Finishes videos still marked as being made after five minutes. `db` is the service-role client. */
+export async function finishStuckVideos(db: SupabaseClient): Promise<number> {
+  const { data } = await db
+    .from("media_items")
+    .select("*")
+    .eq("kind", "video")
+    .eq("status", "processing")
+    .lt("created_at", new Date(Date.now() - 5 * 60 * 1000).toISOString())
+    .order("created_at")
+    .limit(10);
+  let finished = 0;
+  for (const item of (data ?? []) as MediaItem[]) {
+    const result = await checkVideo(db, item);
+    if (result.item.status !== "processing") finished++;
+  }
+  return finished;
 }

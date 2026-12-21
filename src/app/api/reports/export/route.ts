@@ -1,6 +1,6 @@
-import { loadPieces, readFilter } from "@/lib/report-data";
+import { requireApiUser } from "@/lib/api-auth";
+import { loadPieces, readFilter, scopeFilter } from "@/lib/report-data";
 import { EMPTY, type Metrics } from "@/lib/reports";
-import { createClient } from "@/lib/supabase/server";
 
 /** Quotes a value for CSV and stops spreadsheet programs treating it as a formula. */
 const cell = (value: unknown) => {
@@ -9,21 +9,22 @@ const cell = (value: unknown) => {
   return `"${text.replace(/"/g, '""')}"`;
 };
 
-/** The current report's pieces as a spreadsheet file. */
+/**
+ * The current report's pieces as a spreadsheet file. The id column lets the file be filled
+ * in and brought back through Analytics > Enter results in bulk; keep it as it is.
+ */
 export async function GET(request: Request) {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return new Response("Not signed in", { status: 401 });
+  const auth = await requireApiUser();
+  if (auth.error) return auth.error;
+  const { supabase, profile } = auth;
 
   const params = Object.fromEntries(new URL(request.url).searchParams);
-  const pieces = await loadPieces(supabase, readFilter(params));
+  const pieces = await loadPieces(supabase, scopeFilter(readFilter(params), profile));
   const fields = Object.keys(EMPTY) as (keyof Metrics)[];
   const rows = [
-    ["Posted", "Campaign", "Channel", "Title", "Author", ...fields].map(cell).join(","),
+    ["id", "Posted", "Campaign", "Channel", "Title", "Author", ...fields].map(cell).join(","),
     ...pieces.map((p) =>
-      [p.posted_at?.slice(0, 10), p.campaign_name, p.channel, p.title, p.author, ...fields.map((f) => p.metrics?.[f] ?? "")]
+      [p.id, p.posted_at?.slice(0, 10), p.campaign_name, p.channel, p.title, p.author, ...fields.map((f) => p.metrics?.[f] ?? "")]
         .map(cell)
         .join(","),
     ),

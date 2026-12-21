@@ -36,6 +36,8 @@ export function Builder({ site, userId, isOwner, canApprove, models }: Props) {
   const [frameHtml, setFrameHtml] = useState(site.html);
   const [history, setHistory] = useState<string[]>([]);
   const [savedHtml, setSavedHtml] = useState(site.html);
+  // The revision of the working copy on screen, which is what an approver publishes.
+  const revision = useRef(site.revision);
   const [status, setStatus] = useState(site.status);
   const [assets, setAssets] = useState<SiteAsset[]>([]);
   const [instruction, setInstruction] = useState("");
@@ -94,6 +96,7 @@ export function Builder({ site, userId, isOwner, canApprove, models }: Props) {
         setInstruction("");
         const saved = await saveSite(site.id, next);
         if (saved.error) throw new Error(saved.error);
+        if (saved.revision) revision.current = saved.revision;
         setSavedHtml(next);
       } catch (error) {
         setNotice({ kind: "error", text: error instanceof Error ? error.message : "The page could not be built." });
@@ -166,6 +169,7 @@ export function Builder({ site, userId, isOwner, canApprove, models }: Props) {
         setBusy(null);
         return setNotice({ kind: "error", text: saved.error });
       }
+      if (saved.revision) revision.current = saved.revision;
       setSavedHtml(html);
     }
     const result = await work();
@@ -316,7 +320,7 @@ export function Builder({ site, userId, isOwner, canApprove, models }: Props) {
                 type="button"
                 className="btn w-full"
                 disabled={Boolean(busy) || !html}
-                onClick={() => act("Publishing…", () => publishSite(site.id, "approve"), "Published. The public page now shows this version.")}
+                onClick={() => act("Publishing…", () => publishSite(site.id, "approve", "", revision.current), "Published. The public page now shows this version.")}
               >
                 {site.published_html ? "Approve and publish changes" : "Approve and publish"}
               </button>

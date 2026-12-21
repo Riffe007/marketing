@@ -1,31 +1,16 @@
 import { CHANNEL_IDS } from "@/lib/channels";
 import { generateImage } from "@/lib/images";
-import { retrieveContext } from "@/lib/kb";
 import { IMAGE_SIZES } from "@/lib/media";
 import { audit } from "@/lib/policy";
 import { HUB_TOOLS } from "./hub";
+import { KNOWLEDGE_TOOLS } from "./knowledge";
 import type { ToolDef } from "./types";
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const optional = (value: unknown, max: number) => (typeof value === "string" && value.trim() ? value.trim().slice(0, max) : null);
 
 export const BUILTIN_TOOLS: ToolDef[] = [
-  {
-    name: "search_knowledge_base",
-    label: "Search knowledge base",
-    description:
-      "Search SAVI's knowledge base for facts about SAVI's programs, events, brand voice and approved wording about benefits. Use this before stating anything specific about SAVI.",
-    parameters: {
-      type: "object",
-      properties: { query: { type: "string", description: "What to look for" } },
-      required: ["query"],
-    },
-    async execute(args, ctx) {
-      const matches = await retrieveContext(ctx.supabase, String(args.query ?? ""));
-      if (!matches.length) return "No matching material in the knowledge base.";
-      return matches.map((m) => ({ source: m.title, text: m.content }));
-    },
-  },
+  ...KNOWLEDGE_TOOLS,
   {
     name: "save_draft",
     label: "Save draft to library",

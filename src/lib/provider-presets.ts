@@ -1,8 +1,9 @@
 // Kept apart from models.ts so the "Add a provider" form can use it in the browser.
 
 /**
- * Provider presets for the "Add a provider" form. Every provider is called
- * through its OpenAI-compatible endpoint, so adding one is a single entry here.
+ * Provider presets for the "Add a provider" form. Claude is called through Anthropic's own SDK
+ * (see lib/ai/chat.ts); every other provider through its OpenAI-compatible endpoint, so adding
+ * one of those is a single entry here.
  */
 export const PROVIDER_PRESETS = [
   {
@@ -16,10 +17,10 @@ export const PROVIDER_PRESETS = [
   {
     id: "anthropic",
     name: "Anthropic (Claude)",
-    baseUrl: "https://api.anthropic.com/v1/",
+    baseUrl: "",
     keyEnv: "ANTHROPIC_API_KEY",
-    example: "claude-sonnet-5-5",
-    keyHelp: "Create a key at console.anthropic.com under API keys.",
+    example: "claude-opus-5-5",
+    keyHelp: "Create a key at platform.claude.com under API keys. Claude writes and chats; images, video and knowledge search still need OpenAI.",
   },
   {
     id: "google",

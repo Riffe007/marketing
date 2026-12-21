@@ -1,6 +1,6 @@
 import { McpConnectForm } from "@/components/mcp-connect-form";
+import { LetterTile } from "@/components/agent-icon";
 import { Notice } from "@/components/notice";
-import { iconGradient } from "@/lib/apps";
 import { requireProfile } from "@/lib/auth";
 import Link from "next/link";
 import { loadCustomApis } from "@/lib/custom-apis";
@@ -90,13 +90,7 @@ export default async function IntegrationsPage({ searchParams }: PageProps<"/int
           return (
             <section key={integration.id} className="card space-y-4">
               <div className="flex items-start gap-3">
-                <span
-                  className="flex size-11 shrink-0 items-center justify-center rounded-xl text-lg font-semibold text-white"
-                  style={{ background: iconGradient(integration.colors) }}
-                  aria-hidden
-                >
-                  {integration.name[0]}
-                </span>
+                <LetterTile letter={integration.name[0]} color={integration.colors[0]} />
                 <div className="min-w-0 flex-1">
                   <h2 className="font-semibold text-brand">{integration.name}</h2>
                   <p className="text-sm text-slate-600">{integration.description}</p>
@@ -278,6 +272,29 @@ export default async function IntegrationsPage({ searchParams }: PageProps<"/int
                           {isAdmin ? "Remove" : "Withdraw"}
                         </button>
                       )}
+                    </form>
+                  )}
+                  {isAdmin && approved && (
+                    <form action={updateMcpServer} className="flex flex-wrap items-start gap-2">
+                      <input type="hidden" name="id" value={server.id} />
+                      <label className="flex flex-1 items-start gap-2 text-sm text-slate-700">
+                        <input
+                          type="checkbox"
+                          name="trust_read_only_hints"
+                          defaultChecked={server.trust_read_only_hints}
+                          className="mt-1"
+                        />
+                        <span>
+                          Run tools this app marks as read-only without asking
+                          <span className="block text-xs text-slate-500">
+                            This trusts the app&apos;s own labels. Only tick it for an app you trust; otherwise every
+                            tool waits for the person&apos;s approval.
+                          </span>
+                        </span>
+                      </label>
+                      <button className="btn-secondary" name="intent" value="trust">
+                        Save
+                      </button>
                     </form>
                   )}
                   {(isAdmin || ownRequest) && server.auth_type === "key" && (

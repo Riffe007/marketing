@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { ICON_COLORS, iconGradient } from "@/lib/apps";
+import { AgentIcon } from "@/components/agent-icon";
 import { AGENT_TEMPLATES } from "@/lib/agent-templates";
 import { requireProfile } from "@/lib/auth";
 
@@ -30,13 +30,7 @@ export default async function AgentsPage() {
           {agents.map((agent) => (
             <li key={agent.id}>
               <Link href={`/agents/${agent.id}`} className="card flex h-full gap-3 transition-shadow hover:shadow-md">
-                <span
-                  className="flex size-12 shrink-0 items-center justify-center rounded-[14px] text-2xl"
-                  style={{ background: iconGradient(ICON_COLORS[agent.color] ?? ICON_COLORS.navy) }}
-                  aria-hidden
-                >
-                  {agent.emoji}
-                </span>
+                <AgentIcon emoji={agent.emoji} color={agent.color} size="lg" />
                 <span className="min-w-0">
                   <span className="block font-semibold text-slate-900">{agent.name}</span>
                   <span className="block text-sm text-slate-600">{agent.description}</span>
@@ -63,13 +57,7 @@ export default async function AgentsPage() {
                 href={`/agents/new?template=${template.id}`}
                 className="card flex h-full gap-3 border-dashed transition-shadow hover:shadow-md"
               >
-                <span
-                  className="flex size-12 shrink-0 items-center justify-center rounded-[14px] text-2xl"
-                  style={{ background: iconGradient(ICON_COLORS[template.color]) }}
-                  aria-hidden
-                >
-                  {template.emoji}
-                </span>
+                <AgentIcon emoji={template.emoji} color={template.color} size="lg" />
                 <span>
                   <span className="block font-semibold text-slate-900">{template.name}</span>
                   <span className="block text-sm text-slate-600">{template.description}</span>

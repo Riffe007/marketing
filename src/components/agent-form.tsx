@@ -1,6 +1,7 @@
 import Link from "next/link";
+import { AgentGlyph } from "@/components/agent-icon";
 import { saveAgent } from "@/app/(app)/platform-actions";
-import { AGENT_EMOJIS, ICON_COLORS, iconGradient } from "@/lib/apps";
+import { AGENT_EMOJIS, ICON_COLORS } from "@/lib/apps";
 import type { ToolGroup } from "@/lib/tools";
 
 export type AgentValues = {
@@ -55,7 +56,7 @@ export function AgentForm({ agent, models, groups, tools: allTools }: Props) {
             {AGENT_EMOJIS.map((emoji) => (
               <label
                 key={emoji}
-                className="flex size-10 cursor-pointer items-center justify-center rounded-lg border border-slate-200 text-xl has-checked:border-brand has-checked:bg-brand/10"
+                className="flex size-10 cursor-pointer items-center justify-center rounded-lg border border-slate-200 text-slate-600 has-checked:border-[#338ced] has-checked:bg-[#338ced]/15 has-checked:text-white"
               >
                 <input
                   type="radio"
@@ -65,7 +66,7 @@ export function AgentForm({ agent, models, groups, tools: allTools }: Props) {
                   className="sr-only"
                   aria-label={`Icon ${emoji}`}
                 />
-                {emoji}
+                <AgentGlyph emoji={emoji} />
               </label>
             ))}
           </div>
@@ -76,8 +77,8 @@ export function AgentForm({ agent, models, groups, tools: allTools }: Props) {
             {Object.entries(ICON_COLORS).map(([name, colors]) => (
               <label
                 key={name}
-                className="size-9 cursor-pointer rounded-lg ring-offset-2 has-checked:ring-2 has-checked:ring-brand"
-                style={{ background: iconGradient(colors) }}
+                className="size-8 cursor-pointer rounded-full ring-offset-2 ring-offset-[#0d1a33] has-checked:ring-2 has-checked:ring-white"
+                style={{ background: colors[0] }}
               >
                 <input
                   type="radio"

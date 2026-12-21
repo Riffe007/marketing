@@ -11,7 +11,7 @@ export const maxDuration = 300;
  * the AI plans the campaign after the reply has gone.
  */
 export async function POST(request: Request) {
-  if (!fromScheduler(request)) return NextResponse.json({ error: "Not allowed" }, { status: 401 });
+  if (!(await fromScheduler(request))) return NextResponse.json({ error: "Not allowed" }, { status: 401 });
   const db = createAdminClient();
   if (!db) return NextResponse.json({ error: "Server is not configured" }, { status: 500 });
 

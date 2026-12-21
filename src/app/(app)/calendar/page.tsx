@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { ChevronLeft, ChevronRight } from "lucide-react";
+import { PageHeader } from "@/components/charts/figures";
 import { Notice } from "@/components/notice";
 import { requireProfile } from "@/lib/auth";
 import { channelLabel } from "@/lib/channels";
@@ -50,27 +52,38 @@ export default async function CalendarPage({ searchParams }: PageProps<"/calenda
     ...Array.from({ length: first.getUTCDay() }, () => null),
     ...Array.from({ length: daysInMonth }, (_, i) => i + 1),
   ];
+  const monthPrefix = `${year}-${String(month).padStart(2, "0")}-`;
+  const monthCount = [...byDay.entries()].reduce((n, [k, list]) => (k.startsWith(monthPrefix) ? n + list.length : n), 0);
   const key = (d: number) => `${year}-${String(month).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center gap-2">
-        <h1 className="mr-auto text-2xl font-semibold text-brand">{monthName.format(first)}</h1>
-        <Link className="btn-secondary" href={shift(-1)}>
-          ← Previous
-        </Link>
-        <Link className="btn-secondary" href="/calendar">
-          Today
-        </Link>
-        <Link className="btn-secondary" href={shift(1)}>
-          Next →
-        </Link>
-        {can(profile, "content.approve") && (
-          <form action={publishNow}>
-            <button className="btn">Send what is due now</button>
-          </form>
-        )}
-      </div>
+      <PageHeader
+        title={monthName.format(first)}
+        description={`${monthCount} ${monthCount === 1 ? "piece" : "pieces"} scheduled this month. Click a piece to open it.`}
+        actions={
+          <>
+            <div className="flex overflow-hidden rounded-lg border border-slate-200">
+              <Link className="btn-ghost rounded-none" href={shift(-1)}>
+                <ChevronLeft className="size-4" aria-hidden />
+                Previous
+              </Link>
+              <Link className="btn-ghost rounded-none border-x border-slate-200" href="/calendar">
+                Today
+              </Link>
+              <Link className="btn-ghost rounded-none" href={shift(1)}>
+                Next
+                <ChevronRight className="size-4" aria-hidden />
+              </Link>
+            </div>
+            {can(profile, "content.approve") && (
+              <form action={publishNow}>
+                <button className="btn">Send what is due now</button>
+              </form>
+            )}
+          </>
+        }
+      />
       <Notice ok={ok} error={error} />
 
       <p className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-600">
@@ -92,10 +105,10 @@ export default async function CalendarPage({ searchParams }: PageProps<"/calenda
         <span>Times are US Eastern.</span>
       </p>
 
-      <div className="overflow-hidden rounded-2xl border border-slate-200 bg-surface backdrop-blur-xl">
-        <div className="hidden grid-cols-7 border-b border-slate-200 bg-slate-50 text-center text-xs font-medium text-slate-500 md:grid">
+      <div className="panel overflow-hidden">
+        <div className="hidden grid-cols-7 border-b border-slate-200 bg-slate-50 text-center md:grid">
           {["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((d) => (
-            <div key={d} className="py-2">
+            <div key={d} className="eyebrow py-2">
               {d}
             </div>
           ))}
@@ -103,7 +116,7 @@ export default async function CalendarPage({ searchParams }: PageProps<"/calenda
         {/* A week grid on wide screens; a list of the days that have something on a phone. */}
         <ol className="grid grid-cols-1 md:grid-cols-7">
           {cells.map((d, index) => {
-            if (d === null) return <li key={`pad-${index}`} className="hidden border-b border-r border-slate-100 md:block" />;
+            if (d === null) return <li key={`pad-${index}`} className="hidden border-b border-r border-slate-200 bg-black/10 md:block" />;
             const k = key(d);
             const dayItems = byDay.get(k) ?? [];
             const observance = observances.get(k);
@@ -111,10 +124,10 @@ export default async function CalendarPage({ searchParams }: PageProps<"/calenda
             return (
               <li
                 key={k}
-                className={`min-h-0 border-b border-r border-slate-100 p-2 md:min-h-28 ${isEmpty ? "hidden md:block" : ""}`}
+                className={`min-h-0 border-b border-r border-slate-200 p-2 md:min-h-28 ${isEmpty ? "hidden md:block" : ""} ${k === today ? "bg-slate-50" : ""}`}
               >
                 <p
-                  className={`mb-1 inline-flex size-6 items-center justify-center rounded-full text-xs font-semibold ${
+                  className={`mb-1 inline-flex size-6 items-center justify-center rounded-full text-xs font-semibold tabular-nums ${
                     k === today ? "bg-white text-[#04235c]" : "text-slate-600"
                   }`}
                 >
@@ -130,12 +143,12 @@ export default async function CalendarPage({ searchParams }: PageProps<"/calenda
                     <li key={item.id}>
                       <Link
                         href={`/library/${item.id}`}
-                        className="flex items-start gap-1.5 rounded px-1 py-0.5 text-xs text-slate-800 hover:bg-slate-100"
+                        className="flex items-start gap-1.5 rounded-md border border-transparent px-1 py-0.5 text-xs text-slate-800 hover:border-slate-200 hover:bg-slate-100"
                       >
                         <span className={`mt-1 size-2 shrink-0 rounded-full ${DOT[item.status]}`} aria-hidden />
                         <span className="min-w-0">
                           <span className="block truncate font-medium">{item.title}</span>
-                          <span className="text-slate-500">
+                          <span className="tabular-nums text-slate-500">
                             {time.format(new Date(item.scheduled_for))} · {channelLabel(item.channel)}
                           </span>
                         </span>

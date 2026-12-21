@@ -10,31 +10,36 @@ permissions:
 
 jobs:
   app:
-    name: Lint and build the app
+    name: Lint, test and build the app
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 24
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm lint
+      - run: pnpm test
       # The build also type-checks every file.
       - run: pnpm build
 
   database:
-    name: Apply every migration to an empty database
+    name: Apply every migration to an empty database and test its rules
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: supabase/setup-cli@v1
+      - uses: actions/checkout@v7
+      # Pinned: a new CLI major can reject config.toml keys (v3 renamed [inbucket]
+      # to [local_smtp]). Keep this in step with deploy.yml.
+      - uses: supabase/setup-cli@v3
         with:
-          version: latest
+          version: 3.7.0
       # Starting the local stack applies supabase/migrations in order; a
       # migration that cannot run from scratch fails the job here, before it
       # can reach production.
       - run: supabase start -x studio,imgproxy,edge-runtime,logflare,vector,realtime,postgres-meta,supavisor
+      # The approval gate, sign-up and other rules the database enforces (supabase/tests).
+      - run: supabase test db
       - run: supabase stop --no-backup
         if: always()

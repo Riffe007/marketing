@@ -24,6 +24,7 @@ export const resend: IntegrationDef = {
   tools: [
     {
       name: "send_email",
+      publishes: true,
       label: "Send an email",
       description:
         "Send a plain-text email. Only use when the advisor has explicitly asked for an email to be sent and has given or confirmed the recipients.",

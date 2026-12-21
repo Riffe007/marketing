@@ -1,7 +1,7 @@
 import { channelLabel } from "@/lib/channels";
 import { retrieveContext, type KbMatch } from "@/lib/kb";
 import { MEDIA_BUCKET, VIDEO_SECONDS, VIDEO_SIZES } from "@/lib/media";
-import { resolveModel } from "@/lib/models";
+import { resolveChat } from "@/lib/models";
 import { audit, recordUsage } from "@/lib/policy";
 import { SAVI_RULES } from "@/lib/prompt";
 import { loadPieces } from "@/lib/report-data";
@@ -85,16 +85,16 @@ export const HUB_TOOLS: ToolDef[] = [
       } catch (error) {
         console.error("Knowledge base retrieval failed", error);
       }
-      const { client, model } = await resolveModel(ctx.supabase);
+      const { chat, model } = await resolveChat(ctx.supabase);
       const request = siteRequest({ name, brief, assets, context });
-      const completion = await client.chat.completions.create({
+      const completion = await chat.complete({
         model,
         messages: [
           { role: "system", content: `${SAVI_RULES}\n\n${SITE_DESIGNER_PROMPT}` },
           { role: "user", content: request },
         ],
       });
-      const html = (completion.choices[0]?.message?.content ?? "")
+      const html = completion.text
         .replace(/^```(?:html)?\s*/i, "")
         .replace(/```\s*$/, "")
         .trim();

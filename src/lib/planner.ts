@@ -2,7 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Profile } from "@/lib/auth";
 import { CHANNELS, CHANNEL_IDS } from "@/lib/channels";
 import { retrieveContext, type KbMatch } from "@/lib/kb";
-import { resolveModel } from "@/lib/models";
+import { resolveChat } from "@/lib/models";
 import { audit, recordUsage, reviewOutgoingText } from "@/lib/policy";
 import { MARKETING_PLAYBOOK } from "@/lib/playbook";
 import { SAVI_RULES, advisorBlock } from "@/lib/prompt";
@@ -10,6 +10,29 @@ import { loadPieces } from "@/lib/report-data";
 import { reach, topPieces } from "@/lib/reports";
 
 type Piece = { channel: string; title: string; body: string; day: number };
+
+/** The plan's shape. Claude is held to it exactly; other providers are asked for JSON and checked below. */
+const PLAN_SCHEMA = {
+  type: "object",
+  properties: {
+    pieces: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          channel: { type: "string", enum: [...CHANNEL_IDS] },
+          title: { type: "string" },
+          body: { type: "string" },
+          day: { type: "integer" },
+        },
+        required: ["channel", "title", "body", "day"],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: ["pieces"],
+  additionalProperties: false,
+};
 
 export type PlannableCampaign = {
   id: string;
@@ -59,11 +82,12 @@ export async function planCampaign(
         .join("\n")}`
     : "";
 
-  const { client, model } = await resolveModel(db);
+  const { chat, model } = await resolveChat(db);
   // A time limit, so a stalled request fails with a clear error well inside the server's own limit.
-  const completion = await client.chat.completions.create({
+  const completion = await chat.complete({
     model,
-    response_format: { type: "json_object" },
+    json: { schema: PLAN_SCHEMA },
+    timeoutMs: 120_000,
     messages: [
       {
         role: "system",
@@ -89,17 +113,17 @@ export async function planCampaign(
           .join("\n\n"),
       },
     ],
-  }, { timeout: 120_000, maxRetries: 1 });
+  });
 
-  const raw = completion.choices[0]?.message?.content ?? "";
+  const raw = completion.text;
   void recordUsage(db, {
     userId: author.id,
     feature: "campaign-plan",
     model,
     inputChars: brief.length,
     outputChars: raw.length,
-    inputTokens: completion.usage?.prompt_tokens,
-    outputTokens: completion.usage?.completion_tokens,
+    inputTokens: completion.usage.inputTokens,
+    outputTokens: completion.usage.outputTokens,
   });
   let pieces: Piece[] = [];
   try {

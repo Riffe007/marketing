@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { PageHeader } from "@/components/charts/figures";
 import { Notice } from "@/components/notice";
 import { StatusBadge } from "@/components/status-badge";
 import { requireProfile } from "@/lib/auth";
@@ -31,14 +32,14 @@ export default async function ApprovalsPage({ searchParams }: PageProps<"/approv
   // Approvers see everything waiting; everyone else sees what they have sent.
   let contentQuery = supabase
     .from("content_items")
-    .select("id, user_id, channel, title, body, status, scheduled_for, submitted_at, review_note, campaigns(name), profiles!content_items_user_id_fkey(full_name, email)")
+    .select("id, user_id, channel, title, body, status, scheduled_for, submitted_at, review_note, revision, media_id, campaigns(name), profiles!content_items_user_id_fkey(full_name, email)")
     .order("submitted_at", { ascending: true });
   contentQuery = approver
     ? contentQuery.eq("status", "in_review")
     : contentQuery.eq("user_id", profile.id).or("status.eq.in_review,and(status.eq.draft,review_note.not.is.null)");
   let siteQuery = supabase
     .from("sites")
-    .select("id, owner_id, name, slug, status, review_note, updated_at, profiles!sites_owner_id_fkey(full_name, email)")
+    .select("id, owner_id, name, slug, status, review_note, updated_at, revision, profiles!sites_owner_id_fkey(full_name, email)")
     .order("updated_at");
   siteQuery = approver
     ? siteQuery.eq("status", "in_review")
@@ -103,73 +104,93 @@ export default async function ApprovalsPage({ searchParams }: PageProps<"/approv
 
   return (
     <div className="space-y-4">
-      <div>
-        <h1 className="text-2xl font-semibold text-brand">Approvals</h1>
-        <p className="mt-1 max-w-3xl text-sm text-slate-600">
-          {approver
+      <PageHeader
+        title="Approvals"
+        description={
+          approver
             ? "Everything waiting for your sign-off. Nothing is posted, sent or published until it is approved here."
-            : "What you have sent for approval, and anything sent back to you with a note."}
-        </p>
-      </div>
+            : "What you have sent for approval, and anything sent back to you with a note."
+        }
+        actions={
+          !empty && (
+            <dl className="flex gap-2 text-xs">
+              {(
+                [
+                  ["Content", items?.length ?? 0],
+                  ["Websites", sites?.length ?? 0],
+                  ["Connections", connections.length],
+                ] as const
+              ).map(([label, count]) => (
+                <div key={label} className="rounded-md border border-slate-200 bg-slate-50 px-3 py-1.5">
+                  <dt className="eyebrow">{label}</dt>
+                  <dd className="font-display text-base font-semibold tabular-nums text-white">{count}</dd>
+                </div>
+              ))}
+            </dl>
+          )
+        }
+      />
       <Notice ok={ok} error={loadError ?? error} />
 
       {empty && !loadError && (
-        <div className="card py-12 text-center text-sm text-slate-500">
+        <div className="panel py-12 text-center text-sm text-slate-500">
           {approver ? "Nothing is waiting for approval." : "You have nothing waiting for approval."}
         </div>
       )}
 
       <ul className="grid gap-4 xl:grid-cols-2">
         {connections.map((c) => (
-          <li key={`${c.kind}-${c.id}`} className="card space-y-3">
-            <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
-              <span className="font-medium text-brand">
+          <li key={`${c.kind}-${c.id}`} className="panel flex min-w-0 flex-col">
+            <div className="panel-head flex-wrap justify-start gap-2 text-xs text-slate-500">
+              <span className="eyebrow text-slate-700">
                 {c.kind === "mcp" ? "App connection" : c.kind === "api" ? "API connection" : "Integration"}
               </span>
               <span
-                className={`rounded-full px-2 py-0.5 font-medium ${
-                  c.status === "declined" ? "bg-red-100 text-red-800" : "bg-amber-100 text-amber-900"
+                className={`rounded-full px-2 py-0.5 font-medium ring-1 ring-inset ${
+                  c.status === "declined" ? "bg-red-50 text-red-700 ring-red-200" : "bg-amber-50 text-amber-900 ring-amber-200"
                 }`}
               >
                 {c.status === "declined" ? "Declined" : "Waiting for approval"}
               </span>
-              <span className="ml-auto">{who(c.profiles)}</span>
+              <span className="ml-auto text-slate-600">{who(c.profiles)}</span>
             </div>
-            <h2 className="font-semibold text-slate-900">{c.name}</h2>
-            {c.description && <p className="text-sm text-slate-600">{c.description}</p>}
-            <p className="break-all font-mono text-xs text-slate-500">{c.address}</p>
-            {c.kind === "mcp" && (
-              <p className="text-sm text-slate-600">
-                {c.auth_type === "oauth"
-                  ? "Signs in on the app's own page after approval. Its tools then work for everyone."
-                  : "Uses a key the requester saved. Its tools then work for everyone."}{" "}
-                Anything that changes something in the app still asks the advisor first.
-              </p>
-            )}
-            {c.kind === "integration" && (
-              <p className="text-sm text-slate-600">
-                Uses the sign-in details the requester saved; test it on the Integrations screen first. Its tools then
-                work for everyone. Anything that creates or changes a record still asks the advisor first.
-              </p>
-            )}
-            {c.kind === "api" && (
-              <ul className="space-y-1 rounded-md border border-slate-200 bg-slate-50 p-3 text-sm">
-                {c.actions.length === 0 && <li className="text-slate-500">No actions described yet.</li>}
-                {c.actions.map((a) => (
-                  <li key={a.name}>
-                    <span className="font-medium text-slate-900">{a.name}</span>{" "}
-                    <span className="font-mono text-xs text-slate-500">
-                      {a.method} {a.path}
-                    </span>
-                    {a.side_effect && <span className="ml-1 text-xs text-amber-900">· asks first</span>}
-                  </li>
-                ))}
-              </ul>
-            )}
-            {c.status === "declined" && c.review_note && (
-              <p className="rounded bg-amber-50 px-3 py-2 text-sm text-amber-900">Reviewer: {c.review_note}</p>
-            )}
-            <div className="flex flex-wrap items-center gap-2 border-t border-slate-200 pt-3">
+            <div className="panel-body flex-1 space-y-3">
+              <h2 className="font-display font-semibold text-white">{c.name}</h2>
+              {c.description && <p className="text-sm text-slate-600">{c.description}</p>}
+              <p className="break-all font-mono text-xs text-slate-500">{c.address}</p>
+              {c.kind === "mcp" && (
+                <p className="text-sm text-slate-600">
+                  {c.auth_type === "oauth"
+                    ? "Signs in on the app's own page after approval. Its tools then work for everyone."
+                    : "Uses a key the requester saved. Its tools then work for everyone."}{" "}
+                  Anything that changes something in the app still asks the advisor first.
+                </p>
+              )}
+              {c.kind === "integration" && (
+                <p className="text-sm text-slate-600">
+                  Uses the sign-in details the requester saved; test it on the Integrations screen first. Its tools then
+                  work for everyone. Anything that creates or changes a record still asks the advisor first.
+                </p>
+              )}
+              {c.kind === "api" && (
+                <ul className="space-y-1 rounded-md border border-slate-200 bg-slate-50 p-3 text-sm">
+                  {c.actions.length === 0 && <li className="text-slate-500">No actions described yet.</li>}
+                  {c.actions.map((a) => (
+                    <li key={a.name}>
+                      <span className="font-medium text-slate-900">{a.name}</span>{" "}
+                      <span className="font-mono text-xs text-slate-500">
+                        {a.method} {a.path}
+                      </span>
+                      {a.side_effect && <span className="ml-1 text-xs text-amber-900">· asks first</span>}
+                    </li>
+                  ))}
+                </ul>
+              )}
+              {c.status === "declined" && c.review_note && (
+                <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">Reviewer: {c.review_note}</p>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-2 border-t border-slate-200 px-5 py-3">
               <Link className="btn-secondary" href={c.kind === "api" && !approver ? `/integrations/apis/${c.id}` : "/integrations"}>
                 Open
               </Link>
@@ -194,20 +215,22 @@ export default async function ApprovalsPage({ searchParams }: PageProps<"/approv
         ))}
 
         {(sites ?? []).map((site) => (
-          <li key={site.id} className="card space-y-3">
-            <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
-              <span className="font-medium text-brand">Website</span>
+          <li key={site.id} className="panel flex min-w-0 flex-col">
+            <div className="panel-head flex-wrap justify-start gap-2 text-xs text-slate-500">
+              <span className="eyebrow text-slate-700">Website</span>
               <StatusBadge status={site.status} />
-              <span className="ml-auto">{who(site.profiles)}</span>
+              <span className="ml-auto text-slate-600">{who(site.profiles)}</span>
             </div>
-            <h2 className="font-semibold text-slate-900">{site.name}</h2>
-            <p className="text-sm text-slate-600">
-              Would be public at <span className="font-mono">/s/{site.slug}</span>
-            </p>
-            {site.review_note && site.status === "draft" && (
-              <p className="rounded bg-amber-50 px-3 py-2 text-sm text-amber-900">Reviewer: {site.review_note}</p>
-            )}
-            <div className="flex flex-wrap items-center gap-2 border-t border-slate-200 pt-3">
+            <div className="panel-body flex-1 space-y-3">
+              <h2 className="font-display font-semibold text-white">{site.name}</h2>
+              <p className="text-sm text-slate-600">
+                Would be public at <span className="font-mono">/s/{site.slug}</span>
+              </p>
+              {site.review_note && site.status === "draft" && (
+                <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">Reviewer: {site.review_note}</p>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-2 border-t border-slate-200 px-5 py-3">
               <Link className="btn-secondary" href={`/sites/${site.id}`}>
                 Open and preview
               </Link>
@@ -217,6 +240,7 @@ export default async function ApprovalsPage({ searchParams }: PageProps<"/approv
               {approver && site.status === "in_review" && !mine(site.owner_id) && (
                 <form action={reviewSite} className="flex flex-1 flex-wrap items-center gap-2">
                   <input type="hidden" name="id" value={site.id} />
+                  <input type="hidden" name="revision" value={site.revision} />
                   <input name="note" className="input min-w-40 flex-1" placeholder="Note if sending back" aria-label="Note" />
                   <button className="btn-secondary" name="intent" value="request-changes">
                     Send back
@@ -231,29 +255,31 @@ export default async function ApprovalsPage({ searchParams }: PageProps<"/approv
         ))}
 
         {(items ?? []).map((item) => (
-          <li key={item.id} className="card space-y-3">
-            <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
-              <span className="font-medium text-brand">{channelLabel(item.channel)}</span>
+          <li key={item.id} className="panel flex min-w-0 flex-col">
+            <div className="panel-head flex-wrap justify-start gap-2 text-xs text-slate-500">
+              <span className="eyebrow text-slate-700">{channelLabel(item.channel)}</span>
               <StatusBadge status={item.status} scheduledFor={item.scheduled_for} />
               {(item.campaigns as unknown as { name: string } | null)?.name && (
                 <span>· {(item.campaigns as unknown as { name: string }).name}</span>
               )}
-              <span className="ml-auto">{who(item.profiles)}</span>
+              <span className="ml-auto text-slate-600">{who(item.profiles)}</span>
             </div>
-            <h2 className="font-semibold text-slate-900">{item.title}</h2>
-            {/* Shown in full: the reviewer approves exactly these words. */}
-            <p className="max-h-72 overflow-y-auto whitespace-pre-wrap rounded-md border border-slate-200 bg-slate-50 p-3 text-sm leading-relaxed text-slate-900">
-              {item.body}
-            </p>
-            <p className="text-xs text-slate-500">
-              {item.scheduled_for
-                ? `Goes out ${when.format(new Date(item.scheduled_for))} ET once approved.`
-                : "No date set: once approved it waits until someone schedules or posts it."}
-            </p>
-            {item.review_note && item.status === "draft" && (
-              <p className="rounded bg-amber-50 px-3 py-2 text-sm text-amber-900">Reviewer: {item.review_note}</p>
-            )}
-            <div className="flex flex-wrap items-center gap-2 border-t border-slate-200 pt-3">
+            <div className="panel-body flex-1 space-y-3">
+              <h2 className="font-display font-semibold text-white">{item.title}</h2>
+              {/* Shown in full: the reviewer approves exactly these words. */}
+              <p className="max-h-72 overflow-y-auto whitespace-pre-wrap rounded-md border border-slate-200 bg-slate-50 p-3 text-sm leading-relaxed text-slate-900">
+                {item.body}
+              </p>
+              <p className="text-xs text-slate-500">
+                {item.scheduled_for
+                  ? `Goes out ${when.format(new Date(item.scheduled_for))} ET once approved.`
+                  : "No date set: once approved it waits until someone schedules or posts it."}
+              </p>
+              {item.review_note && item.status === "draft" && (
+                <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">Reviewer: {item.review_note}</p>
+              )}
+            </div>
+            <div className="flex flex-wrap items-center gap-2 border-t border-slate-200 px-5 py-3">
               <Link className="btn-secondary" href={`/library/${item.id}`}>
                 Open
               </Link>
@@ -263,6 +289,7 @@ export default async function ApprovalsPage({ searchParams }: PageProps<"/approv
               {approver && item.status === "in_review" && !mine(item.user_id) && (
                 <form action={reviewContent} className="flex flex-1 flex-wrap items-center gap-2">
                   <input type="hidden" name="id" value={item.id} />
+                  <input type="hidden" name="revision" value={item.revision} />
                   <input name="note" className="input min-w-40 flex-1" placeholder="Note if sending back" aria-label="Note" />
                   <button className="btn-secondary" name="intent" value="request-changes">
                     Send back

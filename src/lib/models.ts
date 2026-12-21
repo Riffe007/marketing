@@ -1,5 +1,7 @@
 import "server-only";
+import Anthropic from "@anthropic-ai/sdk";
 import OpenAI from "openai";
+import { ClaudeChat, OpenAIChat, type ChatClient } from "@/lib/ai/chat";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getSecret, savedSecretNames } from "@/lib/secrets";
 
@@ -84,11 +86,35 @@ export async function listModels(
   return (data ?? []) as ModelRow[];
 }
 
+/**
+ * A client with a time limit that fits inside a server request (Vercel stops a function after
+ * 300 seconds), and a single retry, instead of the SDK's ten minutes and two retries.
+ */
 export function clientFor(provider: ProviderRow, apiKey: string) {
-  return new OpenAI({ apiKey, baseURL: provider.base_url || undefined });
+  return new OpenAI({ apiKey, baseURL: provider.base_url || undefined, timeout: 150_000, maxRetries: 1 });
+}
+
+/** Claude goes through Anthropic's own SDK; every other provider speaks OpenAI's API. */
+export const isClaude = (provider: ProviderRow) => provider.preset === "anthropic";
+
+/** Anthropic's client, with the same time limit and single retry as clientFor. */
+export function claudeClientFor(apiKey: string) {
+  return new Anthropic({ apiKey, timeout: 150_000, maxRetries: 1 });
+}
+
+/** A chat client for this provider. */
+export function chatClientFor(provider: ProviderRow, apiKey: string): ChatClient {
+  return isClaude(provider) ? new ClaudeChat(claudeClientFor(apiKey)) : new OpenAIChat(clientFor(provider, apiKey));
+}
+
+/** Checks a key by listing the provider's models. */
+export async function testProviderKey(provider: ProviderRow, apiKey: string) {
+  if (isClaude(provider)) await claudeClientFor(apiKey).models.list();
+  else await clientFor(provider, apiKey).models.list();
 }
 
 export type ResolvedModel = { client: OpenAI; model: string; label: string };
+export type ResolvedChat = { id: string; chat: ChatClient; model: string; label: string };
 
 const KIND_NAMES: Record<ModelKind, string> = { chat: "AI", image: "image", video: "video" };
 
@@ -98,19 +124,32 @@ export async function resolveModel(
   id?: string | null,
   kind: ModelKind = "chat",
 ): Promise<ResolvedModel & { id: string }> {
+  const { row, apiKey } = await pickModel(supabase, id, kind);
+  if (isClaude(row.llm_providers)) {
+    throw new Error(`${row.label} is a Claude model, and Claude does not make ${KIND_NAMES[kind]}s. Choose an OpenAI model for this under Models.`);
+  }
+  return { id: row.id, client: clientFor(row.llm_providers, apiKey), model: row.model_id, label: row.label };
+}
+
+/** The chat model to write with: the requested one, else the default (or first). */
+export async function resolveChat(supabase: SupabaseClient, id?: string | null): Promise<ResolvedChat> {
+  const { row, apiKey } = await pickModel(supabase, id, "chat");
+  return { id: row.id, chat: chatClientFor(row.llm_providers, apiKey), model: row.model_id, label: row.label };
+}
+
+async function pickModel(supabase: SupabaseClient, id: string | null | undefined, kind: ModelKind) {
   const models = await listModels(supabase, true, kind);
   const row = (id && models.find((m) => m.id === id)) || models[0];
   if (!row) {
     throw new Error(`No ${KIND_NAMES[kind]} model is set up yet. An admin can add one under Models.`);
   }
-
   const apiKey = await providerKey(row.llm_providers);
   if (!apiKey) {
     throw new Error(
       `${row.label} is not ready: no API key has been saved for ${row.llm_providers.name}. An admin can add it under Models.`,
     );
   }
-  return { id: row.id, client: clientFor(row.llm_providers, apiKey), model: row.model_id, label: row.label };
+  return { row, apiKey };
 }
 
 /** Knowledge base search always uses OpenAI embeddings, so it needs the OpenAI provider's key. */
@@ -124,5 +163,5 @@ export async function embeddingClient(supabase: SupabaseClient): Promise<OpenAI>
       "The knowledge base needs an OpenAI key. An admin can add it under Models, on the OpenAI provider.",
     );
   }
-  return new OpenAI({ apiKey });
+  return new OpenAI({ apiKey, timeout: 60_000, maxRetries: 1 });
 }

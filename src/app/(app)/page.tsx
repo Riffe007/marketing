@@ -1,234 +1,528 @@
 import Link from "next/link";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import {
-  Activity,
-  BookOpen,
-  Bot,
-  CalendarDays,
-  ChartColumn,
-  CircleCheckBig,
-  Clapperboard,
-  Globe,
-  Megaphone,
-  Cpu,
-  FolderOpen,
-  Image as ImageIcon,
-  LayoutDashboard,
-  MessageCircle,
-  PenLine,
-  Plug,
+  AlertOctagon,
+  AlertTriangle,
+  ArrowRight,
+  CheckCircle2,
+  CircleSlash,
+  Lightbulb,
   Plus,
-  UserRound,
-  UsersRound,
-  Zap,
+  TrendingDown,
+  TrendingUp,
+  Telescope,
   type LucideIcon,
 } from "lucide-react";
-import { ICON_COLORS, iconGradient } from "@/lib/apps";
-import { requireProfile } from "@/lib/auth";
+import { SegmentedBar } from "@/components/charts/bars";
+import { DeltaBadge, HealthPill, Meter, PageHeader, Panel, StatTile } from "@/components/charts/figures";
+import { GROUP_SLOT, PIPELINE_STAGES, formatValue } from "@/components/charts/format";
+import { TrendChart } from "@/components/charts/trend-chart";
+import { StatusBadge } from "@/components/status-badge";
+import { requireProfile, type Profile } from "@/lib/auth";
+import { channelLabel } from "@/lib/channels";
+import { findInsights, type Finding } from "@/lib/insights";
 import { listModels, listProvidersWithStatus } from "@/lib/models";
-import { can, type Capability } from "@/lib/policy";
+import { TARGET_LABELS, buckets, loadCampaignBoard, loadOperations, seriesOver, type Check } from "@/lib/monitoring";
+import { can } from "@/lib/policy";
+import { loadBenchmarks, loadPieces } from "@/lib/report-data";
+import { costPerConversion, groupOf, reach, topPieces, total, type Metrics, type Piece } from "@/lib/reports";
 
-type App = {
-  href: string;
-  label: string;
-  colors: [string, string];
-  icon?: LucideIcon;
-  emoji?: string;
-  /** Shown only to people who hold this capability. */
-  requires?: Capability;
-};
+const DAY = 24 * 60 * 60 * 1000;
+/** Server components render once per request, so reading the clock here is stable for the page. */
+const requestTime = () => Date.now();
+const dateOnly = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+const RANGES = [7, 30, 90] as const;
+const MEASURES = {
+  reach: { label: "People reached", value: (m: Metrics) => reach(m) },
+  engagements: { label: "Engagements", value: (m: Metrics) => m.engagements },
+  clicks: { label: "Clicks", value: (m: Metrics) => m.clicks },
+  conversions: { label: "Sign-ups", value: (m: Metrics) => m.conversions },
+} as const;
+type Measure = keyof typeof MEASURES;
 
-const APPS: App[] = [
-  { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard, colors: ICON_COLORS.navy },
-  { href: "/campaigns", label: "Campaigns", icon: Megaphone, colors: ICON_COLORS.red },
-  { href: "/automations", label: "Automations", icon: Zap, colors: ICON_COLORS.gold },
-  { href: "/create", label: "Create", icon: PenLine, colors: ICON_COLORS.orange },
-  { href: "/chat", label: "Chat", icon: MessageCircle, colors: ICON_COLORS.teal },
-  { href: "/images", label: "Images", icon: ImageIcon, colors: ICON_COLORS.green },
-  { href: "/video", label: "Video", icon: Clapperboard, colors: ICON_COLORS.red },
-  { href: "/sites", label: "Websites", icon: Globe, colors: ICON_COLORS.teal },
-  { href: "/calendar", label: "Calendar", icon: CalendarDays, colors: ICON_COLORS.navy },
-  { href: "/approvals", label: "Approvals", icon: CircleCheckBig, colors: ICON_COLORS.green },
-  { href: "/reports", label: "Reports", icon: ChartColumn, colors: ICON_COLORS.purple },
-  { href: "/library", label: "Library", icon: FolderOpen, colors: ICON_COLORS.gold },
-  { href: "/agents", label: "Agents", icon: Bot, colors: ICON_COLORS.orange },
-  { href: "/knowledge", label: "Knowledge", icon: BookOpen, colors: ICON_COLORS.slate },
-  { href: "/integrations", label: "Integrations", icon: Plug, colors: ICON_COLORS.slate, requires: "integrations.request" },
-  { href: "/models", label: "Models", icon: Cpu, colors: ICON_COLORS.slate, requires: "models.manage" },
-  { href: "/activity", label: "Activity", icon: Activity, colors: ICON_COLORS.slate, requires: "activity.view" },
-  { href: "/users", label: "People", icon: UsersRound, colors: ICON_COLORS.slate, requires: "users.manage" },
-  { href: "/profile", label: "Profile", icon: UserRound, colors: ICON_COLORS.slate },
-];
+const when = new Intl.DateTimeFormat("en-US", {
+  weekday: "short",
+  month: "short",
+  day: "numeric",
+  hour: "numeric",
+  minute: "2-digit",
+  timeZone: "America/New_York",
+});
+const campaignDay = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+const dayOf = (value: string | null) => (value ? campaignDay.format(new Date(`${value.slice(0, 10)}T00:00:00Z`)) : "–");
+const hourIn = new Intl.DateTimeFormat("en-US", { hour: "numeric", hour12: false, timeZone: "America/New_York" });
 
-const DOCK = ["/dashboard", "/campaigns", "/create", "/chat", "/approvals"];
+/**
+ * The command center: how SAVI's marketing is doing, what needs attention, and whether the
+ * hub itself is working. Leaders (approvers) see the whole team; advisors see their own work.
+ */
+export default async function CommandCenter({ searchParams }: PageProps<"/">) {
+  const { supabase, profile } = await requireProfile();
+  const params = await searchParams;
+  const days = RANGES.find((r) => String(r) === params.days) ?? 30;
+  const measure: Measure = (Object.keys(MEASURES) as Measure[]).find((m) => m === params.measure) ?? "reach";
+  const leader = can(profile, "content.viewAll");
+  const now = requestTime();
+  const mineOnly = leader ? undefined : profile.id;
 
-// Every size on the home screen is a multiple of --u, a unit derived from the
-// window's size (see .home in globals.css), so icons, text and spacing scale
-// together from a phone up to a large monitor.
-function AppIcon({ app, showLabel = true }: { app: App; showLabel?: boolean }) {
-  const Icon = app.icon;
+  const [current, previous, benchmarks, campaigns, checks, upcoming, setup] = await Promise.all([
+    loadPieces(supabase, { from: dateOnly(now - days * DAY), userId: mineOnly }),
+    loadPieces(supabase, { from: dateOnly(now - 2 * days * DAY), to: dateOnly(now - (days + 1) * DAY), userId: mineOnly }),
+    loadBenchmarks(supabase),
+    loadCampaignBoard(supabase, now, mineOnly),
+    leader ? loadOperations(supabase, now) : Promise.resolve(null),
+    loadUpcoming(supabase, now, mineOnly),
+    loadSetup(supabase, profile),
+  ]);
+
+  const cur = total(current);
+  const prev = total(previous);
+  const b = buckets(now - days * DAY, now);
+  const spark = (fn: (m: Metrics) => number) => seriesOver(current, b, fn);
+  const period = `previous ${days} days`;
+  const findings = findInsights({ current, previous, benchmarks, campaigns, days, now }).slice(0, 4);
+  const active = campaigns.filter((c) => c.health !== "done");
+  const firstName = profile.full_name?.split(" ")[0];
+  const hour = Number(hourIn.format(new Date(now)));
+  const greeting = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
+
+  const link = (next: Record<string, string>) => {
+    const q = new URLSearchParams({ days: String(days), measure, ...next });
+    return `/?${q.toString()}`;
+  };
+
   return (
-    <Link
-      href={app.href}
-      aria-label={app.label}
-      className="group flex flex-col items-center gap-[calc(1.6*var(--u))] outline-none"
-    >
-      <span
-        className="flex size-[calc(15.5*var(--u))] items-center justify-center rounded-[calc(3.8*var(--u))] text-white shadow-lg shadow-black/25 ring-white/70 transition-transform group-hover:scale-105 group-focus-visible:ring-2 group-active:scale-95"
-        style={{ background: iconGradient(app.colors) }}
+    <div className="mx-auto max-w-[1600px] space-y-5">
+      <PageHeader
+        title={firstName ? `${greeting}, ${firstName}` : greeting}
+        description={
+          leader
+            ? `SAVI's marketing at a glance: results, campaigns and the hub's health over the last ${days} days.`
+            : `Your work at a glance: results, campaigns and what is coming up over the last ${days} days.`
+        }
+        actions={
+          <>
+            <nav aria-label="Period" className="flex rounded-lg border border-line bg-[#040a18]/60 p-0.5">
+              {RANGES.map((r) => (
+                <Link
+                  key={r}
+                  href={link({ days: String(r) })}
+                  aria-current={r === days ? "page" : undefined}
+                  className={`rounded-md px-2.5 py-1 text-xs font-medium ${r === days ? "bg-[#1f7fd1]/25 text-white" : "text-slate-500 hover:text-slate-800"}`}
+                >
+                  {r} days
+                </Link>
+              ))}
+            </nav>
+            <Link href="/campaigns#new" className="btn">
+              <Plus className="size-4" aria-hidden />
+              New campaign
+            </Link>
+          </>
+        }
+      />
+
+      {setup.some((s) => !s.done) && <SetupBanner steps={setup} />}
+
+      <section aria-label="Key results" className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+        <StatTile label="People reached" value={reach(cur)} trend={spark(reach)} delta={<DeltaBadge current={reach(cur)} previous={reach(prev)} period={period} />} />
+        <StatTile label="Engagements" value={cur.engagements} trend={spark((m) => m.engagements)} delta={<DeltaBadge current={cur.engagements} previous={prev.engagements} period={period} />} />
+        <StatTile label="Clicks" value={cur.clicks} trend={spark((m) => m.clicks)} delta={<DeltaBadge current={cur.clicks} previous={prev.clicks} period={period} />} />
+        <StatTile label="Sign-ups" value={cur.conversions} trend={spark((m) => m.conversions)} delta={<DeltaBadge current={cur.conversions} previous={prev.conversions} period={period} />} />
+        <StatTile label="Spend" value={cur.spend} format="money" delta={<DeltaBadge current={cur.spend} previous={prev.spend} lowerIsBetter period={period} />} />
+        <StatTile
+          label="Cost per sign-up"
+          value={costPerConversion(cur)}
+          format="money"
+          note={`${current.length} posted · ${current.filter((p) => p.metrics).length} measured`}
+          href="/reports"
+        />
+      </section>
+
+      <div className="grid gap-5 xl:grid-cols-3">
+        <Panel
+          className="xl:col-span-2"
+          title="Results over time"
+          action={
+            <nav aria-label="Measure" className="flex flex-wrap gap-1">
+              {(Object.keys(MEASURES) as Measure[]).map((m) => (
+                <Link
+                  key={m}
+                  href={link({ measure: m })}
+                  aria-current={m === measure ? "true" : undefined}
+                  className={`rounded-md px-2 py-0.5 text-xs ${m === measure ? "bg-slate-100 text-white" : "text-slate-500 hover:text-slate-800"}`}
+                >
+                  {MEASURES[m].label}
+                </Link>
+              ))}
+            </nav>
+          }
+        >
+          <TrendChart
+            title={`${MEASURES[measure].label} by ${days > 14 ? "week" : "day"}, email and social`}
+            labels={b.labels}
+            series={[
+              { name: "Social", slot: GROUP_SLOT.social, values: seriesOver(current.filter((p) => groupOf(p.channel) === "social"), b, MEASURES[measure].value) },
+              { name: "Email", slot: GROUP_SLOT.email, values: seriesOver(current.filter((p) => groupOf(p.channel) === "email"), b, MEASURES[measure].value) },
+            ]}
+            height={240}
+          />
+        </Panel>
+
+        {checks ? <SystemStatus checks={checks} /> : <YourPipeline campaigns={campaigns} />}
+      </div>
+
+      <Panel
+        title={`Campaigns${active.length ? ` · ${active.length} active or upcoming` : ""}`}
+        action={
+          <Link href="/campaigns" className="flex items-center gap-1 text-xs text-slate-500 hover:text-slate-800">
+            All campaigns <ArrowRight className="size-3.5" aria-hidden />
+          </Link>
+        }
+        flush
       >
-        {Icon ? (
-          <Icon className="size-[calc(7.2*var(--u))]" strokeWidth={1.8} aria-hidden />
+        {active.length ? (
+          <div className="overflow-x-auto">
+            <table className="data-table">
+              <thead>
+                <tr>
+                  <th>Campaign</th>
+                  <th>Health</th>
+                  <th className="min-w-40">Pipeline</th>
+                  <th className="min-w-32">Timeline</th>
+                  <th className="min-w-40">Target</th>
+                  <th className="num">Reached</th>
+                  <th className="num">Sign-ups</th>
+                </tr>
+              </thead>
+              <tbody>
+                {active.slice(0, 8).map((c) => (
+                  <tr key={c.id}>
+                    <td className="max-w-64">
+                      <Link href={`/campaigns/${c.id}`} className="block truncate font-medium text-white hover:underline">
+                        {c.name}
+                      </Link>
+                      <span className="text-xs text-slate-500">
+                        {dayOf(c.start_date)} – {dayOf(c.end_date)}
+                      </span>
+                    </td>
+                    <td>
+                      <HealthPill health={c.health} title={c.issues.map((i) => i.text).join("\n") || undefined} />
+                      {c.issues[0] && <p className="mt-1 max-w-56 truncate text-xs text-slate-500">{c.issues[0].text}</p>}
+                    </td>
+                    <td>
+                      <SegmentedBar
+                        compact
+                        label={`${c.name} pipeline`}
+                        segments={PIPELINE_STAGES.map((s) => ({ label: s.label, value: c.pipeline[s.key], color: s.color }))}
+                      />
+                      <p className="mt-1 text-xs text-slate-500">
+                        {c.pipeline.posted} of {c.pipeline.draft + c.pipeline.in_review + c.pipeline.approved + c.pipeline.posted} posted
+                      </p>
+                    </td>
+                    <td>
+                      {c.elapsed === null ? (
+                        <span className="text-xs text-slate-500">No dates</span>
+                      ) : (
+                        <>
+                          <Meter value={Math.round(c.elapsed * 100)} target={100} label={`${c.name} time elapsed`} />
+                          <p className="mt-1 text-xs text-slate-500">{Math.round(c.elapsed * 100)}% of time gone</p>
+                        </>
+                      )}
+                    </td>
+                    <td>
+                      {c.target ? (
+                        <>
+                          <Meter value={c.target.actual} target={c.target.value} label={`${c.name} target progress`} />
+                          <p className="mt-1 text-xs text-slate-500">
+                            <span className="tabular-nums text-slate-800">{formatValue(c.target.actual)}</span> / {formatValue(c.target.value)}{" "}
+                            {TARGET_LABELS[c.target.metric].toLowerCase()}
+                          </p>
+                        </>
+                      ) : (
+                        <Link href={`/campaigns/${c.id}`} className="text-xs text-slate-500 hover:text-slate-800">
+                          Set a target
+                        </Link>
+                      )}
+                    </td>
+                    <td className="num">{formatValue(reach(c.results))}</td>
+                    <td className="num">{formatValue(c.results.conversions)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         ) : (
-          <span className="text-[calc(7.4*var(--u))] leading-none" aria-hidden>
-            {app.emoji}
-          </span>
+          <div className="flex flex-col items-center gap-3 px-6 py-10 text-center">
+            <p className="text-sm text-slate-500">No campaigns are running or coming up.</p>
+            <Link href="/campaigns#new" className="btn-secondary">
+              <Plus className="size-4" aria-hidden />
+              Plan a campaign
+            </Link>
+          </div>
         )}
-      </span>
-      {showLabel && (
-        <span className="w-[calc(21*var(--u))] truncate text-center text-[calc(2.9*var(--u))] font-medium leading-tight text-white drop-shadow">
-          {app.label}
-        </span>
-      )}
-    </Link>
+      </Panel>
+
+      <div className="grid gap-5 lg:grid-cols-2 xl:grid-cols-3">
+        <Panel
+          title="Insights"
+          action={
+            <Link href={`/insights?days=${days}`} className="flex items-center gap-1 text-xs text-slate-500 hover:text-slate-800">
+              Open Insights <ArrowRight className="size-3.5" aria-hidden />
+            </Link>
+          }
+        >
+          <FindingList findings={findings} />
+        </Panel>
+
+        <Panel title="Coming up in the next 7 days">
+          {upcoming.length ? (
+            <ul className="divide-y divide-slate-200">
+              {upcoming.map((item) => (
+                <li key={item.id} className="flex items-start gap-3 py-2.5 first:pt-0 last:pb-0">
+                  <div className="min-w-0 flex-1">
+                    <Link href={`/library/${item.id}`} className="block truncate text-sm font-medium text-slate-900 hover:underline">
+                      {item.title}
+                    </Link>
+                    <p className="text-xs text-slate-500">
+                      {channelLabel(item.channel)} · {when.format(new Date(item.scheduled_for))} ET
+                    </p>
+                  </div>
+                  <StatusBadge status={item.status} scheduledFor={item.scheduled_for} />
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="py-6 text-center text-sm text-slate-500">Nothing is scheduled for the next week.</p>
+          )}
+        </Panel>
+
+        <Panel title="Best performing pieces" className="lg:col-span-2 xl:col-span-1" flush>
+          <TopPieces pieces={current} />
+        </Panel>
+      </div>
+    </div>
   );
 }
 
-export default async function HomePage() {
-  const { supabase, profile } = await requireProfile();
+// Panels ---------------------------------------------------------------------------------------
 
-  const [{ data: agents }, drafts, scheduled] = await Promise.all([
-    supabase.from("agents").select("id, name, emoji, color").order("created_at").limit(12),
-    supabase
-      .from("content_items")
-      .select("id", { count: "exact", head: true })
-      .eq("user_id", profile.id)
-      .eq("status", "draft"),
-    supabase
-      .from("content_items")
-      .select("id", { count: "exact", head: true })
-      .eq("user_id", profile.id)
-      .eq("status", "approved")
-      .not("scheduled_for", "is", null),
-  ]);
+const CHECK_STYLE: Record<Check["state"], { icon: LucideIcon; word: string; cls: string }> = {
+  good: { icon: CheckCircle2, word: "Healthy", cls: "text-emerald-700" },
+  warning: { icon: AlertTriangle, word: "Check", cls: "text-amber-900" },
+  critical: { icon: AlertOctagon, word: "Problem", cls: "text-red-700" },
+  off: { icon: CircleSlash, word: "Off", cls: "text-slate-500" },
+};
 
-  // First-run checklist, shown to people who can finish the setup until it is done.
-  const setup: { done: boolean; label: string; href: string }[] = [];
-  if (can(profile, "models.manage")) {
-    const [providers, models, docs] = await Promise.all([
-      listProvidersWithStatus(supabase),
-      listModels(supabase, true, "chat"),
-      supabase.from("kb_documents").select("id", { count: "exact", head: true }),
-    ]);
-    const defaultProvider = providers.find((p) => p.id === models[0]?.provider_id);
-    setup.push(
-      {
-        done: Boolean(defaultProvider && defaultProvider.keySource !== "missing"),
-        label: "Add your AI key",
-        href: "/models",
-      },
-      { done: Boolean(docs.count), label: "Add SAVI's documents", href: "/knowledge" },
-      { done: Boolean(agents?.length), label: "Create your first agent", href: "/agents" },
-    );
-  }
-  const setupOpen = setup.some((s) => !s.done);
-
-  const apps = APPS.filter((app) => !app.requires || can(profile, app.requires));
-  const agentApps: App[] = (agents ?? []).map((agent) => ({
-    href: `/agents/${agent.id}`,
-    label: agent.name,
-    emoji: agent.emoji,
-    colors: ICON_COLORS[agent.color] ?? ICON_COLORS.navy,
-  }));
-  const firstName = profile.full_name?.split(" ")[0];
-
+function SystemStatus({ checks }: { checks: Check[] }) {
+  const worst = checks.some((c) => c.state === "critical") ? "critical" : checks.some((c) => c.state === "warning") ? "warning" : "good";
+  const headline = { critical: "Something needs fixing", warning: "Mostly healthy", good: "Everything is running" }[worst];
+  const Head = CHECK_STYLE[worst];
   return (
-    <div className="home">
-            {/* Stacked on a phone; side by side (widgets left, apps right) on a wide screen. */}
-            <div className="home-body">
-            <div className="home-side">
-            <div className="mx-[calc(5*var(--u))] mt-[calc(6*var(--u))] shrink-0 rounded-[calc(6*var(--u))] bg-white/15 p-[calc(4*var(--u))] backdrop-blur-md">
-              <p className="text-[calc(2.8*var(--u))] font-semibold uppercase tracking-widest text-white/70">
-                SAVI Marketing Hub
-              </p>
-              <p className="mt-[calc(0.8*var(--u))] text-[calc(4.6*var(--u))] font-semibold leading-tight">
-                {firstName ? `Welcome back, ${firstName}` : "Welcome"}
-              </p>
-              <div className="mt-[calc(3*var(--u))] flex gap-[calc(2*var(--u))]">
-                <Link
-                  href="/library?status=draft"
-                  className="flex-1 rounded-[calc(4*var(--u))] bg-white/15 px-[calc(3*var(--u))] py-[calc(2*var(--u))] hover:bg-white/25"
-                >
-                  <span className="block text-[calc(5*var(--u))] font-semibold leading-tight">{drafts.count ?? 0}</span>
-                  <span className="text-[calc(2.9*var(--u))] text-white/80">drafts</span>
-                </Link>
-                <Link
-                  href="/calendar"
-                  className="flex-1 rounded-[calc(4*var(--u))] bg-white/15 px-[calc(3*var(--u))] py-[calc(2*var(--u))] hover:bg-white/25"
-                >
-                  <span className="block text-[calc(5*var(--u))] font-semibold leading-tight">{scheduled.count ?? 0}</span>
-                  <span className="text-[calc(2.9*var(--u))] text-white/80">scheduled</span>
-                </Link>
+    <Panel
+      title="Hub status"
+      action={
+        <span className={`flex items-center gap-1 text-xs font-medium ${Head.cls}`}>
+          <Head.icon className="size-3.5" aria-hidden />
+          {headline}
+        </span>
+      }
+    >
+      <ul className="divide-y divide-slate-200">
+        {checks.map((check) => {
+          const s = CHECK_STYLE[check.state];
+          const body = (
+            <>
+              <s.icon className={`mt-0.5 size-4 shrink-0 ${s.cls}`} aria-hidden />
+              <div className="min-w-0 flex-1">
+                <p className="flex items-center gap-2 text-sm font-medium text-slate-900">
+                  {check.name}
+                  <span className={`text-[0.6875rem] font-semibold uppercase tracking-wide ${s.cls}`}>{s.word}</span>
+                </p>
+                <p className="text-xs text-slate-500">{check.detail}</p>
               </div>
-            </div>
-
-            {setupOpen && (
-              <section
-                aria-label="Getting started"
-                className="mx-[calc(5*var(--u))] mt-[calc(3*var(--u))] shrink-0 rounded-[calc(6*var(--u))] bg-white/15 p-[calc(4*var(--u))] backdrop-blur-md"
-              >
-                <h2 className="text-[calc(3.6*var(--u))] font-semibold text-brand">Getting started</h2>
-                <ol className="mt-[calc(1.5*var(--u))] space-y-[calc(1.2*var(--u))] text-[calc(3.3*var(--u))]">
-                  {setup.map((item, index) => (
-                    <li key={item.href} className="flex items-center gap-[calc(2*var(--u))]">
-                      <span
-                        className={`flex size-[calc(4.6*var(--u))] shrink-0 items-center justify-center rounded-full text-[calc(2.6*var(--u))] font-semibold ${
-                          item.done ? "bg-emerald-100 text-emerald-800" : "bg-white text-[#04235c]"
-                        }`}
-                        aria-hidden
-                      >
-                        {item.done ? "✓" : index + 1}
-                      </span>
-                      {item.done ? (
-                        <span className="text-slate-500 line-through">{item.label}</span>
-                      ) : (
-                        <Link href={item.href} className="font-medium text-brand underline">
-                          {item.label}
-                        </Link>
-                      )}
-                    </li>
-                  ))}
-                </ol>
-              </section>
-            )}
-
-            </div>
-
-            {/* The grid takes the space that is left, fits as many columns as it can, and scrolls if there are many agents. */}
-            <nav
-              aria-label="Apps"
-              className="mt-[calc(6*var(--u))] grid min-h-0 min-w-0 flex-1 content-start justify-items-center gap-y-[calc(5*var(--u))] overflow-y-auto px-[calc(4*var(--u))] pb-[calc(2*var(--u))]"
-              style={{ gridTemplateColumns: "repeat(auto-fill, minmax(calc(21 * var(--u)), 1fr))" }}
-            >
-              {apps.map((app) => (
-                <AppIcon key={app.href} app={app} />
-              ))}
-              {agentApps.map((app) => (
-                <AppIcon key={app.href} app={app} />
-              ))}
-              <AppIcon
-                app={{ href: "/agents/new", label: "New agent", icon: Plus, colors: ["#ffffff40", "#ffffff1a"] }}
-              />
-            </nav>
-            </div>
-
-            <nav
-              aria-label="Dock"
-              className="home-dock mx-[calc(4*var(--u))] mb-[calc(4*var(--u))] mt-[calc(3*var(--u))] flex shrink-0 justify-around rounded-[calc(8*var(--u))] bg-white/20 px-[calc(3*var(--u))] py-[calc(3*var(--u))] backdrop-blur-md"
-            >
-              {APPS.filter((app) => DOCK.includes(app.href)).map((app) => (
-                <AppIcon key={app.href} app={app} showLabel={false} />
-              ))}
-            </nav>
-    </div>
+            </>
+          );
+          return (
+            <li key={check.name} className="py-2.5 first:pt-0 last:pb-0">
+              {check.href ? (
+                <Link href={check.href} className="-mx-2 flex gap-3 rounded-md px-2 py-1 hover:bg-slate-50">
+                  {body}
+                </Link>
+              ) : (
+                <div className="flex gap-3 py-1">{body}</div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </Panel>
   );
+}
+
+function YourPipeline({ campaigns }: { campaigns: Awaited<ReturnType<typeof loadCampaignBoard>> }) {
+  const sum = { draft: 0, in_review: 0, approved: 0, posted: 0 };
+  for (const c of campaigns) for (const k of Object.keys(sum) as (keyof typeof sum)[]) sum[k] += c.pipeline[k];
+  const needing = campaigns.filter((c) => c.health === "at_risk" || c.health === "attention");
+  return (
+    <Panel title="Your campaign pipeline">
+      <SegmentedBar label="Your pieces by stage" segments={PIPELINE_STAGES.map((s) => ({ label: s.label, value: sum[s.key], color: s.color }))} />
+      <div className="mt-5 space-y-2">
+        <p className="eyebrow">Needs your attention</p>
+        {needing.length ? (
+          <ul className="space-y-2">
+            {needing.slice(0, 4).map((c) => (
+              <li key={c.id}>
+                <Link href={`/campaigns/${c.id}`} className="flex items-start gap-2 rounded-md p-1.5 hover:bg-slate-50">
+                  <HealthPill health={c.health} />
+                  <span className="min-w-0 text-sm">
+                    <span className="block truncate font-medium text-slate-900">{c.name}</span>
+                    <span className="block text-xs text-slate-500">{c.issues[0]?.text}</span>
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-sm text-slate-500">Nothing needs attention right now.</p>
+        )}
+      </div>
+    </Panel>
+  );
+}
+
+const FINDING_STYLE: Record<Finding["kind"], { icon: LucideIcon; word: string; cls: string }> = {
+  win: { icon: TrendingUp, word: "Win", cls: "text-emerald-700 bg-emerald-50" },
+  risk: { icon: TrendingDown, word: "Risk", cls: "text-red-700 bg-red-50" },
+  gap: { icon: Telescope, word: "Blind spot", cls: "text-amber-900 bg-amber-50" },
+  info: { icon: Lightbulb, word: "Note", cls: "text-slate-600 bg-slate-50" },
+};
+
+function FindingList({ findings }: { findings: Finding[] }) {
+  return (
+    <ul className="space-y-3">
+      {findings.map((f) => {
+        const s = FINDING_STYLE[f.kind];
+        const content = (
+          <>
+            <span className={`mt-0.5 inline-flex shrink-0 self-start items-center gap-1 rounded px-1.5 py-0.5 text-[0.6875rem] font-semibold ${s.cls}`}>
+              <s.icon className="size-3" aria-hidden />
+              {s.word}
+            </span>
+            <span className="min-w-0">
+              <span className="block text-sm font-medium text-slate-900">{f.title}</span>
+              <span className="block text-xs leading-relaxed text-slate-500">{f.detail}</span>
+            </span>
+          </>
+        );
+        return (
+          <li key={f.id}>
+            {f.href ? (
+              <Link href={f.href} className="-mx-1.5 flex gap-2.5 rounded-md p-1.5 hover:bg-slate-50">
+                {content}
+              </Link>
+            ) : (
+              <div className="flex gap-2.5 p-0">{content}</div>
+            )}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+function TopPieces({ pieces }: { pieces: Piece[] }) {
+  const best = topPieces(pieces, 5);
+  if (!best.length) {
+    return <p className="py-6 text-center text-sm text-slate-500">Pieces appear here once their results are recorded.</p>;
+  }
+  return (
+    <table className="data-table">
+      <thead>
+        <tr>
+          <th>Piece</th>
+          <th className="num">Reached</th>
+          <th className="num">Sign-ups</th>
+        </tr>
+      </thead>
+      <tbody>
+        {best.map(({ piece }) => (
+          <tr key={piece.id}>
+            <td className="max-w-48">
+              <Link href={`/library/${piece.id}`} className="block truncate text-slate-900 hover:underline">
+                {piece.title}
+              </Link>
+              <span className="text-xs text-slate-500">{channelLabel(piece.channel)}</span>
+            </td>
+            <td className="num">{formatValue(reach(piece.metrics!))}</td>
+            <td className="num">{formatValue(piece.metrics!.conversions)}</td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+type SetupStep = { done: boolean; label: string; href: string };
+
+function SetupBanner({ steps }: { steps: SetupStep[] }) {
+  return (
+    <section aria-label="Getting started" className="panel flex flex-wrap items-center gap-x-6 gap-y-3 border-[#1f7fd1]/40 px-5 py-4">
+      <p className="font-display text-sm font-semibold text-white">Finish setting up the hub</p>
+      <ol className="flex flex-wrap gap-x-5 gap-y-2 text-sm">
+        {steps.map((step, i) => (
+          <li key={step.href} className="flex items-center gap-2">
+            <span
+              className={`flex size-5 items-center justify-center rounded-full text-[0.6875rem] font-semibold ${
+                step.done ? "bg-emerald-100 text-emerald-800" : "bg-[#1f7fd1] text-white"
+              }`}
+              aria-hidden
+            >
+              {step.done ? "✓" : i + 1}
+            </span>
+            {step.done ? (
+              <span className="text-slate-500 line-through">{step.label}</span>
+            ) : (
+              <Link href={step.href} className="font-medium text-slate-900 underline decoration-slate-400 underline-offset-2">
+                {step.label}
+              </Link>
+            )}
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+}
+
+// Loaders ------------------------------------------------------------------------------------
+
+async function loadUpcoming(supabase: SupabaseClient, now: number, ownerId?: string) {
+  let query = supabase
+    .from("content_items")
+    .select("id, title, channel, status, scheduled_for")
+    .in("status", ["draft", "in_review", "approved"])
+    .gte("scheduled_for", new Date(now).toISOString())
+    .lte("scheduled_for", new Date(now + 7 * DAY).toISOString())
+    .order("scheduled_for")
+    .limit(8);
+  if (ownerId) query = query.eq("user_id", ownerId);
+  const { data } = await query;
+  return (data ?? []) as { id: string; title: string; channel: string; status: string; scheduled_for: string }[];
+}
+
+/** First-run steps for people who can finish the setup, until they are done. */
+async function loadSetup(supabase: SupabaseClient, profile: Profile): Promise<SetupStep[]> {
+  if (!can(profile, "models.manage")) return [];
+  const [providers, models, docs, agents] = await Promise.all([
+    listProvidersWithStatus(supabase),
+    listModels(supabase, true, "chat"),
+    supabase.from("kb_documents").select("id", { count: "exact", head: true }),
+    supabase.from("agents").select("id", { count: "exact", head: true }),
+  ]);
+  const defaultProvider = providers.find((p) => p.id === models[0]?.provider_id);
+  return [
+    { done: Boolean(defaultProvider && defaultProvider.keySource !== "missing"), label: "Add your AI key", href: "/models" },
+    { done: Boolean(docs.count), label: "Add SAVI's documents", href: "/knowledge" },
+    { done: Boolean(agents.count), label: "Create your first agent", href: "/agents" },
+  ];
 }

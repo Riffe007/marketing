@@ -21,7 +21,7 @@ import { mcpOAuthKeyFor, safeFetch } from "@/lib/mcp-oauth";
 import {
   MODEL_KINDS,
   PROVIDER_PRESETS,
-  clientFor,
+  testProviderKey,
   providerKey,
   providerSecret,
   type ProviderRow,
@@ -122,7 +122,7 @@ export async function updateProvider(formData: FormData) {
     if (!apiKey) return back("/models", "error", `${provider.name} has no API key yet.`);
     let outcome: { kind: "ok" | "error"; text: string };
     try {
-      await clientFor(provider, apiKey).models.list();
+      await testProviderKey(provider, apiKey);
       outcome = { kind: "ok", text: `${provider.name} is connected and the key works.` };
     } catch (error) {
       outcome = { kind: "error", text: `${provider.name} did not accept the key: ${message(error, "unknown error")}` };
@@ -154,6 +154,10 @@ export async function addModel(formData: FormData) {
   const label = text(formData, "label") || modelId;
   const kind = MODEL_KINDS.find((k) => k.id === text(formData, "kind"))?.id ?? "chat";
   if (!providerId || !modelId) back("/models", "error", "Choose a provider and enter the model ID.");
+  if (kind !== "chat") {
+    const { data: provider } = await supabase.from("llm_providers").select("preset").eq("id", providerId).maybeSingle();
+    if (provider?.preset === "anthropic") back("/models", "error", "Claude writes and chats but does not make images or video. Add an OpenAI model for those.");
+  }
 
   // The first writing model becomes the default one.
   const { count } = await supabase
@@ -502,8 +506,10 @@ export async function updateMcpServer(formData: FormData) {
   const id = text(formData, "id");
   const intent = text(formData, "intent");
   const { data: row } = await supabase.from("mcp_servers").select("requested_by, status").eq("id", id).maybeSingle();
-  // Requesters may withdraw or re-key their own request; switching approved apps on and off is for admins.
-  const allowed = intent === "on" || intent === "off" ? can(profile, "integrations.manage") : mayEdit(profile, user.id, row);
+  // Requesters may withdraw or re-key their own request; switching approved apps on and off,
+  // and choosing whether to trust an app's read-only labels, is for admins.
+  const adminOnly = intent === "on" || intent === "off" || intent === "trust";
+  const allowed = adminOnly ? can(profile, "integrations.manage") : mayEdit(profile, user.id, row);
   if (!allowed) return back("/integrations", "error", "Only an admin can change an approved app.");
 
   if (intent === "delete") {
@@ -524,6 +530,18 @@ export async function updateMcpServer(formData: FormData) {
     }
     void audit(supabase, { actorId: user.id, type: "mcp.key.replaced", detail: { id } });
     return back("/integrations", "ok", "Key saved. Use Test to check it.");
+  }
+  if (intent === "trust") {
+    const trust = formData.get("trust_read_only_hints") === "on";
+    const { error } = await supabase.from("mcp_servers").update({ trust_read_only_hints: trust }).eq("id", id);
+    if (error) return back("/integrations", "error", error.message);
+    void audit(supabase, { actorId: user.id, type: "mcp.updated", detail: { id, trust_read_only_hints: trust } });
+    revalidatePath("/integrations");
+    return back(
+      "/integrations",
+      "ok",
+      trust ? "Tools this app marks as read-only now run without asking." : "Every tool from this app now asks first.",
+    );
   }
   const enabled = intent === "on";
   await supabase.from("mcp_servers").update({ enabled }).eq("id", id);

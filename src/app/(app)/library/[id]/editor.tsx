@@ -15,6 +15,7 @@ type Item = {
   scheduled_for: string | null;
   review_note: string | null;
   publish_result: string | null;
+  revision: number;
 };
 
 const QUICK_EDITS = ["Make it shorter", "Make it warmer", "Make it more direct", "Add a stronger call to action"];
@@ -61,7 +62,9 @@ export function Editor({ item, isOwner, canApprove }: Props) {
         if (saved.error) return setNotice({ kind: "error", text: saved.error });
       }
       if (step) {
-        const result = await setContentStatus(item.id, step, note);
+        // Approving names the revision on screen; if the approver just saved changes, the
+        // database decides whether they may approve their own edit.
+        const result = await setContentStatus(item.id, step, note, dirty && canEdit ? undefined : item.revision);
         if (result.error) return setNotice({ kind: "error", text: result.error });
       }
       setNotice({ kind: "ok", text: done });

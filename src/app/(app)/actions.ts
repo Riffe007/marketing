@@ -2,11 +2,14 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
+import { after } from "next/server";
 import { requireProfile } from "@/lib/auth";
 import { CHANNEL_IDS } from "@/lib/channels";
 import { chunkText, embed } from "@/lib/kb";
+import { processGraphBacklog, pruneOrphans } from "@/lib/knowledge/extract";
 import { MEDIA_BUCKET } from "@/lib/media";
-import { audit, can } from "@/lib/policy";
+import { audit, can, reviewOutgoingText } from "@/lib/policy";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { readWebPage } from "@/lib/web-page";
 
 type Result = { error?: string; id?: string };
@@ -77,11 +80,19 @@ const TRANSITIONS = {
   posted: { from: ["approved"], to: "posted" },
 } as const;
 
-/** Moves content through the approval steps. The database refuses approval from anyone who is not an approver. */
+/** Square-bracket placeholders the AI leaves for the author, such as [event date] or [sign-up link]. */
+const PLACEHOLDER = /\[(?!\d+\])[^\[\]\n]{2,60}\]/;
+
+/**
+ * Moves content through the approval steps. The database refuses approval from anyone who is
+ * not an approver. `reviewed` is the revision the approver was shown: if the piece has changed
+ * since, nothing is approved and they are asked to look again.
+ */
 export async function setContentStatus(
   id: string,
   intent: keyof typeof TRANSITIONS,
   note = "",
+  reviewed?: number,
 ): Promise<Result> {
   const { supabase, user, profile } = await requireProfile();
   const step = TRANSITIONS[intent];
@@ -90,7 +101,21 @@ export async function setContentStatus(
     return { error: "Only an approver can do that." };
   }
 
-  const { data, error } = await supabase
+  if (intent === "approve") {
+    const { data: current } = await supabase.from("content_items").select("title, body, revision").eq("id", id).maybeSingle();
+    if (!current) return { error: "That piece no longer exists." };
+    if (reviewed !== undefined && current.revision !== reviewed) {
+      return { error: "This piece has changed since you opened it. Read the latest version, then approve it." };
+    }
+    const placeholder = `${current.title}\n${current.body}`.match(PLACEHOLDER);
+    if (placeholder) {
+      return {
+        error: `It still has a placeholder to fill in: ${placeholder[0]}. Fill it in, or send it back to the author.`,
+      };
+    }
+  }
+
+  let update = supabase
     .from("content_items")
     .update({
       status: step.to,
@@ -98,8 +123,9 @@ export async function setContentStatus(
       ...(intent === "posted" ? { posted_at: new Date().toISOString(), publish_result: "Marked as posted by hand." } : {}),
     })
     .eq("id", id)
-    .in("status", step.from as readonly string[])
-    .select("id, title");
+    .in("status", step.from as readonly string[]);
+  if (intent === "approve" && reviewed !== undefined) update = update.eq("revision", reviewed);
+  const { data, error } = await update.select("id, title");
   if (error) return { error: error.message };
   if (!data.length) return { error: "That is no longer possible; the item may have changed. Refresh and try again." };
 
@@ -139,8 +165,30 @@ export async function updateProfile(formData: FormData) {
 
 type Supabase = Awaited<ReturnType<typeof requireProfile>>["supabase"];
 
+/**
+ * After the response, with the server's client: tidies entities nothing refers to any more
+ * (when documents were removed or replaced) and starts reading new documents into the
+ * knowledge graph. Called once per action, not per document; the scheduler picks up the rest,
+ * and claiming makes overlapping runs safe.
+ */
+function updateGraphLater({ read, prune }: { read: boolean; prune: boolean }) {
+  after(async () => {
+    const admin = createAdminClient();
+    if (!admin) return;
+    if (prune) await pruneOrphans(admin);
+    if (read) {
+      const result = await processGraphBacklog(admin, { maxDocuments: 1, deadline: Date.now() + 240_000 });
+      if (result.reason) console.info("[graph] not read yet:", result.reason);
+    }
+  });
+}
+
 /** Splits, embeds and stores one document. Returns an error message, or null when it was stored. */
 async function storeDocument(supabase: Supabase, title: string, text: string): Promise<string | null> {
+  // Documents are sent to the AI provider to be indexed, so the personal-data rules apply.
+  const { profile } = await requireProfile();
+  const review = reviewOutgoingText(`${title}\n${text}`, profile);
+  if (review.blocked) return review.blocked;
   const chunks = chunkText(text);
   let vectors: number[][];
   try {
@@ -190,6 +238,7 @@ export async function addKnowledge(formData: FormData) {
 
   const problem = await storeDocument(supabase, title, text);
   if (problem) fail(problem);
+  updateGraphLater({ read: true, prune: false });
 
   revalidatePath("/knowledge");
   redirect("/knowledge?added=1");
@@ -226,6 +275,8 @@ export async function importWebPages(formData: FormData) {
     }
   }
   void audit(supabase, { actorId: user.id, type: "knowledge.imported", detail: { done, failed } });
+  // Re-imported pages replaced their old documents, whose entities may now be orphaned.
+  updateGraphLater({ read: done.length > 0, prune: true });
 
   revalidatePath("/knowledge");
   if (failed.length) {
@@ -235,8 +286,13 @@ export async function importWebPages(formData: FormData) {
 }
 
 export async function deleteKnowledge(formData: FormData) {
-  const { supabase } = await requireProfile();
-  await supabase.from("kb_documents").delete().eq("id", String(formData.get("id")));
+  const { supabase, profile } = await requireProfile();
+  if (!can(profile, "knowledge.manage")) {
+    redirect(`/knowledge?error=${encodeURIComponent("Only admins can remove knowledge.")}`);
+  }
+  const { error } = await supabase.from("kb_documents").delete().eq("id", String(formData.get("id")));
+  // Its facts and mentions went with it; extracted entities left with nothing are removed.
+  if (!error) updateGraphLater({ read: false, prune: true });
   revalidatePath("/knowledge");
 }
 
