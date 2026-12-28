@@ -63,10 +63,15 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-          cache: pnpm
       - run: pnpm add --global vercel@69
-      # Fetches the project's production settings and environment variables.
-      - run: vercel pull --yes --environment=production --token="$VERCEL_TOKEN"
-      - run: vercel build --prod --token="$VERCEL_TOKEN"
+      # Built on Vercel, not here: `vercel pull` replaces secret values with the text
+      # "[SENSITIVE]", and a build made with those cannot reach the database.
       - id: deploy
-        run: echo "url=$(vercel deploy --prebuilt --prod --token="$VERCEL_TOKEN")" >> "$GITHUB_OUTPUT"
+        run: |
+          url="$(vercel deploy --prod --yes --token="$VERCEL_TOKEN")"
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+      # A deploy only counts once the live site and its database answer.
+      - name: Check the live site
+        run: curl --fail --silent --show-error --max-time 20 --retry 6 --retry-delay 5 --retry-all-errors "$HUB_ADDRESS/api/health"
+        env:
+          HUB_ADDRESS: https://marketing-one-wine-81.vercel.app
