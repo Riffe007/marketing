@@ -111,10 +111,16 @@ export function chatClientFor(provider: ProviderRow, apiKey: string): ChatClient
   return provider.preset === "openai" && !provider.base_url ? new OpenAIResponsesChat(client) : new OpenAIChat(client);
 }
 
-/** Checks a key by listing the provider's models. */
-export async function testProviderKey(provider: ProviderRow, apiKey: string) {
+/**
+ * Checks a key by listing the provider's models, then asks `model` for a real reply: a key can be
+ * accepted while the account has no credit or may not use the model.
+ */
+export async function testProviderKey(provider: ProviderRow, apiKey: string, model?: string) {
   if (isClaude(provider)) await claudeClientFor(apiKey).models.list();
   else await clientFor(provider, apiKey).models.list();
+  if (model) {
+    await chatClientFor(provider, apiKey).complete({ model, messages: [{ role: "user", content: "Reply with the word OK." }], timeoutMs: 45_000 });
+  }
 }
 
 export type ResolvedModel = { client: OpenAI; model: string; label: string };

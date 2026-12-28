@@ -1,6 +1,7 @@
 import "server-only";
 import Anthropic from "@anthropic-ai/sdk";
 import type OpenAI from "openai";
+import { ProviderError } from "./errors";
 
 /**
  * One way for the hub to talk to any chat model. Conversations are kept (and stored in the
@@ -291,8 +292,8 @@ export class OpenAIResponsesChat implements ChatClient {
           yield event.delta;
         } else if (event.type === "response.refusal.done") refused = true;
         else if (event.type === "response.completed" || event.type === "response.incomplete") final = event.response;
-        else if (event.type === "response.failed") throw new Error(event.response.error?.message ?? "OpenAI could not answer.");
-        else if (event.type === "error") throw new Error(event.message);
+        else if (event.type === "response.failed") throw new ProviderError(event.response.error?.message ?? "OpenAI could not answer.", event.response.error?.code);
+        else if (event.type === "error") throw new ProviderError(event.message, event.code);
       }
       if (!final) throw new Error("OpenAI's answer was cut off.");
       const reason = final.incomplete_details?.reason;
