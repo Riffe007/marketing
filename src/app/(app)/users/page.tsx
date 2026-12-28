@@ -23,7 +23,7 @@ export default async function UsersPage({ searchParams }: PageProps<"/users">) {
   const defaultRole = ROLES.includes(wantedRole as Role) ? (wantedRole as Role) : "advisor";
 
   const [{ data: people }, { data: invites }] = await Promise.all([
-    supabase.from("profiles").select("id, email, full_name, title, role, active, created_at, deactivated_at").order("created_at"),
+    supabase.from("profiles").select("id, email, full_name, title, role, active, supreme, created_at, deactivated_at").order("created_at"),
     supabase.from("invitations").select("email, role, created_at, sent_at").is("accepted_at", null).order("created_at", { ascending: false }),
   ]);
 
@@ -48,6 +48,9 @@ export default async function UsersPage({ searchParams }: PageProps<"/users">) {
                   <p className="truncate font-medium text-slate-900">
                     {person.full_name || person.email}
                     {person.id === profile.id && <span className="ml-2 text-xs font-normal text-slate-500">(you)</span>}
+                    {person.supreme && (
+                      <span className="ml-2 rounded bg-blue-100 px-1.5 py-0.5 text-xs font-medium text-blue-900">Supreme admin</span>
+                    )}
                     {!person.active && (
                       <span className="ml-2 rounded bg-red-100 px-1.5 py-0.5 text-xs font-medium text-red-800">Deactivated</span>
                     )}
@@ -57,25 +60,29 @@ export default async function UsersPage({ searchParams }: PageProps<"/users">) {
                     {person.title ? ` · ${person.title}` : ""} · joined {day.format(new Date(person.created_at))}
                   </p>
                 </div>
-                <form action={updateUser} className="flex flex-wrap items-center gap-2">
-                  <input type="hidden" name="id" value={person.id} />
-                  <input type="hidden" name="active" value={String(person.active)} />
-                  <select name="role" defaultValue={person.role} aria-label={`Role for ${person.email}`} className="input w-auto py-1.5 capitalize">
-                    {ROLES.map((role) => (
-                      <option key={role} value={role}>
-                        {ROLE_LABELS[role]}
-                      </option>
-                    ))}
-                  </select>
-                  <button className="btn-secondary">Save role</button>
-                </form>
-                <form action={updateUser}>
-                  <input type="hidden" name="id" value={person.id} />
-                  <input type="hidden" name="role" value={person.role} />
-                  <input type="hidden" name="active" value={String(!person.active)} />
-                  <button className={person.active ? "btn-danger" : "btn-secondary"}>{person.active ? "Deactivate" : "Reactivate"}</button>
-                </form>
-                {person.id !== profile.id && person.active && <ResetPasswordButton id={person.id} email={person.email} />}
+                {(!person.supreme || person.id === profile.id) && (
+                  <>
+                    <form action={updateUser} className="flex flex-wrap items-center gap-2">
+                      <input type="hidden" name="id" value={person.id} />
+                      <input type="hidden" name="active" value={String(person.active)} />
+                      <select name="role" defaultValue={person.role} aria-label={`Role for ${person.email}`} className="input w-auto py-1.5 capitalize">
+                        {ROLES.map((role) => (
+                          <option key={role} value={role}>
+                            {ROLE_LABELS[role]}
+                          </option>
+                        ))}
+                      </select>
+                      <button className="btn-secondary">Save role</button>
+                    </form>
+                    <form action={updateUser}>
+                      <input type="hidden" name="id" value={person.id} />
+                      <input type="hidden" name="role" value={person.role} />
+                      <input type="hidden" name="active" value={String(!person.active)} />
+                      <button className={person.active ? "btn-danger" : "btn-secondary"}>{person.active ? "Deactivate" : "Reactivate"}</button>
+                    </form>
+                    {person.id !== profile.id && person.active && <ResetPasswordButton id={person.id} email={person.email} />}
+                  </>
+                )}
               </li>
             ))}
           </ul>

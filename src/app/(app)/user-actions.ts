@@ -90,8 +90,9 @@ export async function resetToTemporaryPassword(_previous: TemporaryPasswordResul
   if (target === user.id) return { error: "Use Forgot password on the sign-in page to change your own." };
   const admin = createAdminClient();
   if (!admin) return { error: "The server's Supabase key is not set, so passwords cannot be reset here." };
-  const { data: person } = await supabase.from("profiles").select("email").eq("id", target).maybeSingle();
+  const { data: person } = await supabase.from("profiles").select("email, supreme").eq("id", target).maybeSingle();
   if (!person) return { error: "That person no longer has an account." };
+  if (person.supreme) return { error: "Nobody else can reset the supreme admin's password." };
 
   const password = newTemporaryPassword();
   const { error } = await admin.auth.admin.updateUserById(target, { password, app_metadata: { [TEMP_PASSWORD_FLAG]: true } });

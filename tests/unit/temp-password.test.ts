@@ -134,6 +134,12 @@ describe("an admin", () => {
   });
 });
 
+it("not even an admin can reset the supreme admin's password", async () => {
+  h.found = { email: "top@example.org", supreme: true };
+  expect((await resetToTemporaryPassword({}, form({ id: "u2" }))).error).toMatch(/supreme admin/);
+  expect(h.updateUserById).not.toHaveBeenCalled();
+});
+
 it("nobody but an admin can create accounts or reset passwords", async () => {
   h.profile.role = "board";
   expect((await createAccount({}, form({ email: "b@example.org", role: "admin" }))).error).toMatch(/Only admins/);

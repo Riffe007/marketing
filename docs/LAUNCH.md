@@ -150,7 +150,8 @@ Do this while Tim is still an admin, so each step can be checked.
    - Merge a small change to confirm a deploy still runs.
 5. **In the hub.**
    - The SAVI admin invites a second SAVI admin.
-   - Once that admin is active, the SAVI admin switches Tim's account off under People. The hub refuses to switch off the last active admin, so it cannot be locked out.
+   - Once that admin is active, Tim changes their own role under People to Advisor. That ends the supreme admin protection, which stops other admins changing the account.
+   - The SAVI admin then switches Tim's account off. The hub refuses to switch off the last active admin, so it cannot be locked out.
 6. **Remove Tim** from the GitHub organization, the Vercel team and the Supabase organization.
 
 ## 8. When SAVI needs a developer
