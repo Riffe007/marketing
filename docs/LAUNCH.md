@@ -71,7 +71,7 @@ Section 7 moves GitHub, Vercel and Supabase over as well.
 
 Sign in as an admin and work down the sidebar:
 
-1. **People.** Invite the SAVI admin. Use the "Invite an admin from SAVI" link on Settings, which opens the invite form with Admin already chosen. Until email is connected, use **Copy link** and send the link yourself. Once they join, Settings stops warning about having fewer than two admins.
+1. **People.** Invite the SAVI admin. Use the "Invite an admin from SAVI" link on Settings, which opens the invite form with Admin already chosen. Until email is connected, use **Create an account**, which makes a temporary password to pass on (they choose their own at first sign-in), or **Copy link**. Once they join, Settings stops warning about having fewer than two admins.
 2. **AI models.**
    - Add a provider called Anthropic, paste the Claude key and press **Test**.
    - Add a model: `claude-opus-5-5`. Use it for writing, chat, agents and plans.

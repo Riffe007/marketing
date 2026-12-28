@@ -2,6 +2,7 @@ import { cache } from "react";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import type { Role } from "@/lib/policy";
+import { mustChangePassword } from "@/lib/temp-password";
 
 export type Profile = {
   id: string;
@@ -29,6 +30,9 @@ export const requireProfile = cache(async () => {
     await supabase.auth.signOut();
     redirect(`/login?error=${encodeURIComponent("This account has been deactivated. Ask an admin if you need access.")}`);
   }
+
+  // Someone on a temporary password can go nowhere else until they choose their own.
+  if (mustChangePassword(user)) redirect("/reset-password");
 
   return { supabase, user, profile };
 });

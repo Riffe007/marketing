@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { VIDEO_SECONDS, VIDEO_SIZES, referenceImage } from "@/lib/media";
+import { VIDEO_ENABLED, VIDEO_SECONDS, VIDEO_SIZES, referenceImage } from "@/lib/media";
 import { reviewOutgoingText } from "@/lib/policy";
 import { requireApiUser, userMessage } from "@/lib/api-auth";
 import { startVideo } from "@/lib/videos";
@@ -15,6 +15,7 @@ export async function POST(request: Request) {
   const auth = await requireApiUser("media");
   if (auth.error) return auth.error;
   const { supabase, user, profile } = auth;
+  if (!VIDEO_ENABLED) return NextResponse.json({ error: "Video is not available yet." }, { status: 404 });
 
   try {
     const form = await request.formData();

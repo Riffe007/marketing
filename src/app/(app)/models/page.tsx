@@ -1,5 +1,6 @@
 import { Notice } from "@/components/notice";
 import { requireProfile } from "@/lib/auth";
+import { VIDEO_ENABLED } from "@/lib/media";
 import { MODEL_KINDS, listModels, listProvidersWithStatus } from "@/lib/models";
 import { can } from "@/lib/policy";
 import { SECRETS_SETUP_MESSAGE, secretsAvailable } from "@/lib/secrets";
@@ -164,7 +165,7 @@ export default async function ModelsPage({ searchParams }: PageProps<"/models">)
                     Used for
                   </label>
                   <select id="kind" name="kind" className="input">
-                    {MODEL_KINDS.map((k) => (
+                    {MODEL_KINDS.filter((k) => VIDEO_ENABLED || k.id !== "video").map((k) => (
                       <option key={k.id} value={k.id}>
                         {k.label}
                       </option>

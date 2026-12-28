@@ -21,6 +21,7 @@ import {
   Workflow,
   type LucideIcon,
 } from "lucide-react";
+import { VIDEO_ENABLED } from "@/lib/media";
 import type { Capability } from "@/lib/policy";
 
 export type NavItem = {
@@ -60,7 +61,7 @@ export const NAV: NavSection[] = [
       { href: "/create", label: "Content studio", icon: PenLine, keywords: "write draft post email" },
       { href: "/chat", label: "Assistant", icon: MessageSquareText, keywords: "chat ai ask" },
       { href: "/images", label: "Images", icon: ImageIcon, keywords: "picture design" },
-      { href: "/video", label: "Video", icon: Clapperboard, keywords: "clip" },
+      ...(VIDEO_ENABLED ? [{ href: "/video", label: "Video", icon: Clapperboard, keywords: "clip" }] : []),
       { href: "/sites", label: "Landing pages", icon: Globe, keywords: "websites site builder" },
       { href: "/library", label: "Library", icon: FolderOpen, keywords: "content drafts saved" },
     ],

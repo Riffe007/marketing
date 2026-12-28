@@ -1,6 +1,7 @@
 import { notFound } from "next/navigation";
 import { CopyInviteLink } from "@/components/copy-invite-link";
 import { Notice } from "@/components/notice";
+import { CreateAccountForm, ResetPasswordButton } from "@/components/temporary-password";
 import { requireProfile } from "@/lib/auth";
 import { ROLES, ROLE_LABELS, can, type Role } from "@/lib/policy";
 import { inviteUser, resendInvite, revokeInvite, updateUser } from "../user-actions";
@@ -31,7 +32,7 @@ export default async function UsersPage({ searchParams }: PageProps<"/users">) {
       <div>
         <h1 className="text-2xl font-semibold text-brand">People</h1>
         <p className="mt-1 max-w-3xl text-sm text-slate-600">
-          Only people you invite can create an account. Deactivating someone cuts off their access at once and keeps
+          Only people you add or invite have an account. Deactivating someone cuts off their access at once and keeps
           everything they made.
         </p>
       </div>
@@ -74,14 +75,17 @@ export default async function UsersPage({ searchParams }: PageProps<"/users">) {
                   <input type="hidden" name="active" value={String(!person.active)} />
                   <button className={person.active ? "btn-danger" : "btn-secondary"}>{person.active ? "Deactivate" : "Reactivate"}</button>
                 </form>
+                {person.id !== profile.id && person.active && <ResetPasswordButton id={person.id} email={person.email} />}
               </li>
             ))}
           </ul>
         </section>
 
         <div className="min-w-0 space-y-4">
+          <CreateAccountForm roles={ROLES.map((role) => ({ id: role, label: ROLE_LABELS[role] }))} defaultRole={defaultRole} />
+
           <form id="invite" action={inviteUser} className="card space-y-4">
-            <h2 className="font-semibold text-brand">Invite someone</h2>
+            <h2 className="font-semibold text-brand">Invite by email or link</h2>
             <div>
               <label className="label" htmlFor="email">
                 Their email

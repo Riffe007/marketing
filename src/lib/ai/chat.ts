@@ -6,7 +6,8 @@ import type OpenAI from "openai";
  * One way for the hub to talk to any chat model. Conversations are kept (and stored in the
  * database) in OpenAI's message format; each provider's adapter translates them:
  *
- * - OpenAI and OpenAI-compatible providers (Gemini, OpenRouter, others) through the OpenAI SDK.
+ * - OpenAI through its Responses API, which its current models need for tools.
+ * - OpenAI-compatible providers (Gemini, OpenRouter, others) through Chat Completions.
  * - Claude through Anthropic's own SDK and its Messages API, which Anthropic supports for
  *   production use (its OpenAI-compatible endpoint is meant for testing only).
  */
@@ -106,7 +107,7 @@ const textOf = (content: unknown): string => {
   return "";
 };
 
-// OpenAI and OpenAI-compatible providers ------------------------------------------------------------
+// OpenAI-compatible providers -----------------------------------------------------------------------
 
 export class OpenAIChat implements ChatClient {
   readonly provider = "openai" as const;
@@ -208,6 +209,120 @@ function openAIResult(text: string, toolCalls: ToolCall[], finish: string | null
           ? "refusal"
           : "end";
   return { text, toolCalls, message, usage, stopReason };
+}
+
+// OpenAI ------------------------------------------------------------------------------------------
+
+type ResponseItem = OpenAI.Responses.ResponseInputItem;
+
+/**
+ * OpenAI's own output for an assistant turn produced in this run (its encrypted reasoning
+ * included), so it goes back in order while the run continues. Never stored, like claudeTurns.
+ */
+const openAITurns = new WeakMap<object, ResponseItem[]>();
+
+/** Chat-format conversation → the Responses API's list of items. */
+export function toResponseItems(messages: ChatMessage[]): ResponseItem[] {
+  return messages.flatMap((message): ResponseItem[] => {
+    switch (message.role) {
+      case "system":
+      case "developer":
+        // Kept in the input, not `instructions`: JSON replies need the word "JSON" in the input.
+        return [{ role: "developer", content: textOf(message.content) }];
+      case "user":
+        return [{ role: "user", content: textOf(message.content) }];
+      case "assistant": {
+        const native = openAITurns.get(message);
+        if (native) return native;
+        const text = textOf(message.content);
+        return [
+          ...(text ? [{ role: "assistant" as const, content: text }] : []),
+          ...(message.tool_calls ?? []).flatMap((call) =>
+            call.type === "function"
+              ? [{ type: "function_call" as const, call_id: call.id, name: call.function.name, arguments: call.function.arguments || "{}" }]
+              : [],
+          ),
+        ];
+      }
+      case "tool":
+        return [{ type: "function_call_output", call_id: message.tool_call_id, output: textOf(message.content) }];
+      default:
+        return [];
+    }
+  });
+}
+
+export class OpenAIResponsesChat implements ChatClient {
+  readonly provider = "openai" as const;
+  constructor(private readonly client: OpenAI) {}
+
+  stream(request: ChatRequest): ChatStream {
+    const { client } = this;
+    return chatStream(async function* () {
+      const events = await client.responses.create(
+        {
+          model: request.model,
+          input: toResponseItems(request.messages),
+          // Conversations are kept in the hub's own database, not at OpenAI.
+          store: false,
+          stream: true,
+          ...(request.tools?.length
+            ? {
+                tools: request.tools.map((tool) => ({
+                  type: "function" as const,
+                  name: tool.name,
+                  description: tool.description,
+                  parameters: tool.parameters,
+                  strict: false,
+                })),
+              }
+            : {}),
+          ...(request.json ? { text: { format: { type: "json_object" as const } } } : {}),
+          ...(request.maxTokens ? { max_output_tokens: request.maxTokens } : {}),
+        },
+        { signal: request.signal, ...(request.timeoutMs ? { timeout: request.timeoutMs, maxRetries: 1 } : {}) },
+      );
+      let text = "";
+      let refused = false;
+      let final: OpenAI.Responses.Response | undefined;
+      for await (const event of events) {
+        if (event.type === "response.output_text.delta") {
+          text += event.delta;
+          yield event.delta;
+        } else if (event.type === "response.refusal.done") refused = true;
+        else if (event.type === "response.completed" || event.type === "response.incomplete") final = event.response;
+        else if (event.type === "response.failed") throw new Error(event.response.error?.message ?? "OpenAI could not answer.");
+        else if (event.type === "error") throw new Error(event.message);
+      }
+      if (!final) throw new Error("OpenAI's answer was cut off.");
+      const reason = final.incomplete_details?.reason;
+      if (reason === "content_filter") refused = true;
+      if (refused) {
+        const notice = `${text ? "\n\n" : ""}${DECLINED_NOTICE}`;
+        text += notice;
+        yield notice;
+      }
+      // A turn cut off mid-way may hold an incomplete tool call, so its calls are not run.
+      const calls =
+        reason || refused
+          ? []
+          : final.output.flatMap((item) =>
+              item.type === "function_call" ? [{ id: item.call_id, name: item.name, arguments: item.arguments || "{}" }] : [],
+            );
+      const finish = refused ? "content_filter" : reason === "max_output_tokens" ? "length" : null;
+      const result = openAIResult(text, calls, finish, {
+        inputTokens: final.usage?.input_tokens,
+        outputTokens: final.usage?.output_tokens,
+      });
+      if (calls.length) openAITurns.set(result.message, final.output as ResponseItem[]);
+      return result;
+    });
+  }
+
+  /** Streamed underneath, so a long answer is not cut off by a request time limit. */
+  complete(request: ChatRequest): Promise<ChatResult> {
+    return this.stream(request).result();
+  }
 }
 
 // Claude ------------------------------------------------------------------------------------------

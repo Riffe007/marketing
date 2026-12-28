@@ -1,10 +1,12 @@
+import { notFound } from "next/navigation";
 import { MediaStudio } from "@/components/media-studio";
 import { requireProfile } from "@/lib/auth";
-import { VIDEO_SECONDS, VIDEO_SIZES, listMedia } from "@/lib/media";
+import { VIDEO_ENABLED, VIDEO_SECONDS, VIDEO_SIZES, listMedia } from "@/lib/media";
 import { listModels } from "@/lib/models";
 
 export default async function VideoPage() {
   const { supabase, profile } = await requireProfile();
+  if (!VIDEO_ENABLED) notFound();
   const [models, items] = await Promise.all([
     listModels(supabase, true, "video"),
     listMedia(supabase, profile.id, "video"),

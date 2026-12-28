@@ -6,7 +6,9 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { requireProfile } from "@/lib/auth";
 import { emailInvitation, issueInviteLink } from "@/lib/invitations";
 import { ROLES, audit, can, type Role } from "@/lib/policy";
+import { hubOrigin } from "@/lib/origin";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { TEMP_PASSWORD_FLAG, newTemporaryPassword } from "@/lib/temp-password";
 
 const text = (formData: FormData, name: string) => String(formData.get(name) ?? "").trim();
 const back = (kind: "error" | "ok", message: string) => redirect(`/users?${kind}=${encodeURIComponent(message)}`);
@@ -35,6 +37,68 @@ export async function inviteUser(formData: FormData) {
   revalidatePath("/users");
   if (result.sent) return back("ok", `Invitation emailed to ${email}.`);
   back("error", `${email} is invited, but the email was not sent: ${result.reason}. Use "Copy link" to send it yourself.`);
+}
+
+/** The password is returned once, to show the admin; it is never stored or logged. */
+export type TemporaryPasswordResult = { email?: string; password?: string; address?: string; error?: string };
+
+/** Creates an account with a temporary password, for when an invitation email is not possible. */
+export async function createAccount(_previous: TemporaryPasswordResult, formData: FormData): Promise<TemporaryPasswordResult> {
+  const { supabase, user, profile } = await requireProfile();
+  if (!can(profile, "users.manage")) return { error: "Only admins can manage people." };
+  const email = text(formData, "email").toLowerCase();
+  const role = text(formData, "role") as Role;
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { error: "Enter a valid email address." };
+  if (!ROLES.includes(role)) return { error: "Choose a role." };
+  const admin = createAdminClient();
+  if (!admin) return { error: "The server's Supabase key is not set, so accounts cannot be created here." };
+
+  const { data: existing } = await supabase.from("profiles").select("id").eq("email", email).maybeSingle();
+  if (existing) return { error: `${email} already has an account. Use Reset password beside their name.` };
+
+  // The database creates accounts only from an invitation and its private token, so this makes
+  // one and uses it at once. The role comes from the invitation.
+  const { error: inviteError } = await supabase.from("invitations").upsert({ email, role, accepted_at: null });
+  if (inviteError) return { error: inviteError.message };
+  let token: string | null;
+  try {
+    token = new URL(await issueInviteLink(supabase, email)).searchParams.get("invite");
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : "The account could not be created." };
+  }
+
+  const password = newTemporaryPassword();
+  const { error } = await admin.auth.admin.createUser({
+    email,
+    password,
+    email_confirm: true,
+    user_metadata: { invite_token: token, full_name: text(formData, "full_name").slice(0, 100) },
+    app_metadata: { [TEMP_PASSWORD_FLAG]: true },
+  });
+  if (error) return { error: `The account could not be created: ${error.message}` };
+
+  void audit(supabase, { actorId: user.id, type: "user.created", detail: { email, role } });
+  revalidatePath("/users");
+  return { email, password, address: `${hubOrigin()}/login` };
+}
+
+/** Gives someone a new temporary password. Their old one stops working. */
+export async function resetToTemporaryPassword(_previous: TemporaryPasswordResult, formData: FormData): Promise<TemporaryPasswordResult> {
+  const { supabase, user, profile } = await requireProfile();
+  if (!can(profile, "users.manage")) return { error: "Only admins can manage people." };
+  const target = text(formData, "id");
+  if (target === user.id) return { error: "Use Forgot password on the sign-in page to change your own." };
+  const admin = createAdminClient();
+  if (!admin) return { error: "The server's Supabase key is not set, so passwords cannot be reset here." };
+  const { data: person } = await supabase.from("profiles").select("email").eq("id", target).maybeSingle();
+  if (!person) return { error: "That person no longer has an account." };
+
+  const password = newTemporaryPassword();
+  const { error } = await admin.auth.admin.updateUserById(target, { password, app_metadata: { [TEMP_PASSWORD_FLAG]: true } });
+  if (error) return { error: `The password could not be reset: ${error.message}` };
+
+  void audit(supabase, { actorId: user.id, type: "user.password.reset", detail: { email: person.email } });
+  return { email: person.email, password, address: `${hubOrigin()}/login` };
 }
 
 /** A fresh link (replacing the old one), emailed to the person. */

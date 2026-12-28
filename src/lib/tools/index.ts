@@ -1,6 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { apiKeyFor, loadCustomApis, toolFromAction, type CustomApi } from "@/lib/custom-apis";
 import { INTEGRATIONS } from "@/lib/integrations";
+import { VIDEO_ENABLED } from "@/lib/media";
 import { loadMcpServers, loadMcpTools, mcpKeyFor } from "@/lib/mcp";
 import { BUILTIN_TOOLS } from "./builtin";
 import type { ToolDef } from "./types";
@@ -34,7 +35,7 @@ export async function loadToolbox(supabase: SupabaseClient): Promise<Toolbox> {
   ];
 
   const tools: RegisteredTool[] = [
-    ...BUILTIN_TOOLS.map((tool) => ({ ...tool, groupId: null })),
+    ...BUILTIN_TOOLS.filter((tool) => VIDEO_ENABLED || tool.name !== "create_video").map((tool) => ({ ...tool, groupId: null })),
     ...INTEGRATIONS.flatMap((i) => i.tools.map((tool) => ({ ...tool, groupId: i.id }))),
     ...apis.flatMap((api) =>
       api.custom_api_actions.map((action) => ({

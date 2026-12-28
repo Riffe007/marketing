@@ -4,6 +4,7 @@ import type { SupabaseClient, User } from "@supabase/supabase-js";
 import type { Profile } from "@/lib/auth";
 import { aiAllowance } from "@/lib/policy";
 import { createClient } from "@/lib/supabase/server";
+import { mustChangePassword } from "@/lib/temp-password";
 
 type Signed = { supabase: SupabaseClient; user: User; profile: Profile; error?: undefined };
 type Refused = { error: NextResponse; supabase?: undefined; user?: undefined; profile?: undefined };
@@ -27,12 +28,18 @@ export async function requireApiUser(ai?: "text" | "media"): Promise<Signed | Re
     return { error: NextResponse.json({ error: "This account does not have access." }, { status: 403 }) };
   }
 
+  if (mustChangePassword(user)) return { error: passwordChangeNeeded() };
+
   if (ai) {
     const overLimit = await aiAllowance({ id: user.id, role: profile.role }, ai);
     if (overLimit) return { error: NextResponse.json({ error: overLimit }, { status: 429 }) };
   }
   return { supabase, user, profile };
 }
+
+/** The answer to someone who is still on a temporary password. */
+export const passwordChangeNeeded = () =>
+  NextResponse.json({ error: "Choose your own password before using the hub." }, { status: 403 });
 
 /**
  * What to tell the person when something fails. Messages written for people (setup steps an
