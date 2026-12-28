@@ -24,6 +24,8 @@ export type IntegrationDef = {
   colors: [string, string];
   fields: IntegrationField[];
   tools: ToolDef[];
+  /** Set when, after saving the fields, an admin also signs in to the platform (see lib/social). */
+  signIn?: { setupUrl: string; steps: string[] };
   /**
    * Anyone may request it, and it works once an approver approves. Otherwise only admins
    * connect it. Keep in step with integration_requestable() in the database.

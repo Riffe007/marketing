@@ -3,6 +3,7 @@ import { resolveChat } from "@/lib/models";
 import { audit, recordUsage } from "@/lib/policy";
 import { loadBenchmarks, loadPieces, readFilter, scopeFilter } from "@/lib/report-data";
 import { digest } from "@/lib/reports";
+import { loadSalesforce, salesforceDigest } from "@/lib/salesforce";
 import { requireApiUser, userMessage } from "@/lib/api-auth";
 import { dateOnly, periodLabel, scopeTitle } from "@/app/(app)/insights/scope";
 
@@ -17,12 +18,14 @@ export async function POST(request: Request) {
   const body = await request.json().catch(() => ({}));
   // An advisor may only narrow the analysis to their own pieces, never to a colleague's.
   const filter = scopeFilter(readFilter(body && typeof body === "object" ? body : {}), profile);
-  const [pieces, benchmarks, campaign] = await Promise.all([
+  const [pieces, benchmarks, campaign, crm] = await Promise.all([
     loadPieces(supabase, filter),
     loadBenchmarks(supabase),
     filter.campaign
       ? supabase.from("campaigns").select("name").eq("id", filter.campaign).maybeSingle().then(({ data }) => data?.name ?? null)
       : Promise.resolve(null),
+    // The database gives these totals to leaders only. They are not about one person's pieces.
+    filter.userId ? Promise.resolve([]) : loadSalesforce(supabase, filter.campaign),
   ]);
   if (!pieces.some((p) => p.metrics)) {
     return NextResponse.json({ error: "There are no recorded results in this report to analyse yet." }, { status: 400 });
@@ -37,7 +40,7 @@ export async function POST(request: Request) {
   }.${filter.userId ? " Only one team member's pieces." : ""}`;
 
   try {
-    const summary = digest(pieces, benchmarks);
+    const summary = digest(pieces, benchmarks) + salesforceDigest(crm);
     const { chat, model } = await resolveChat(supabase);
     const stream = chat.stream({
       model,

@@ -27,6 +27,8 @@ export type InsightInput = {
   now: number;
   /** Hours from submission to approval, for pieces approved in the period. */
   approvalHours?: number[];
+  /** Campaign totals from Salesforce, for people who may see them. */
+  salesforce?: { name: string; sent: number; responses: number; won: number; amount_won: number }[];
 };
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -156,6 +158,27 @@ export function findInsights(input: InsightInput): Finding[] {
       title: `$${spend.toFixed(0)} spent with no clicks or sign-ups`,
       detail: `${plural(spentNoResult.length, "paid piece")} recorded spend but no response. Review targeting or pause them.`,
       href: "/reports",
+    });
+  }
+
+  // What Salesforce says campaigns brought in.
+  const crm = input.salesforce ?? [];
+  const raised = [...crm].sort((a, b) => b.amount_won - a.amount_won)[0];
+  if (raised && raised.amount_won > 0) {
+    out.push({
+      id: "salesforce-raised",
+      kind: "win",
+      title: `${raised.name} has brought in the most`,
+      detail: `$${Math.round(raised.amount_won).toLocaleString("en-US")} from ${plural(raised.won, "won opportunity", "won opportunities")} in Salesforce since it began.`,
+    });
+  }
+  const silent = crm.filter((c) => c.sent >= 100 && c.responses === 0);
+  if (silent.length) {
+    out.push({
+      id: "salesforce-no-response",
+      kind: "gap",
+      title: `${plural(silent.length, "Salesforce campaign")} with no responses`,
+      detail: `${silent.slice(0, 3).map((c) => c.name).join(", ")} went to 100 or more people with no response recorded. Check that responses are being logged in Salesforce.`,
     });
   }
 

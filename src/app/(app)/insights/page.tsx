@@ -6,8 +6,10 @@ import { findInsights, type Finding } from "@/lib/insights";
 import { loadCampaignBoard } from "@/lib/monitoring";
 import { can } from "@/lib/policy";
 import { loadBenchmarks, loadPieces, scopeFilter } from "@/lib/report-data";
+import { loadSalesforce } from "@/lib/salesforce";
 import { deleteInsight } from "../insight-actions";
 import { AnalysisPanel } from "./analysis-panel";
+import { SalesforcePanel, type SalesforceSync } from "./salesforce-panel";
 import { dateOnly, periodLabel, type InsightScope } from "./scope";
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -81,7 +83,7 @@ export default async function InsightsPage({ searchParams }: { searchParams: Pro
   if (person) approvals = approvals.eq("user_id", person);
 
   const leader = can(profile, "content.viewAll");
-  const [current, previous, benchmarks, board, { data: campaigns }, { data: people }, { data: approved }, { data: saved }] = await Promise.all([
+  const [current, previous, benchmarks, board, { data: campaigns }, { data: people }, { data: approved }, { data: saved }, crm, { data: sync }] = await Promise.all([
     loadPieces(supabase, { from, to, campaign, userId: person }),
     loadPieces(supabase, { from: prevFrom, to: prevTo, campaign, userId: person }),
     loadBenchmarks(supabase),
@@ -94,13 +96,16 @@ export default async function InsightsPage({ searchParams }: { searchParams: Pro
       .select("id, created_at, created_by, scope, title, body, model, pieces, profiles(full_name, email)")
       .order("created_at", { ascending: false })
       .limit(25),
+    // Salesforce totals: the database gives them to leaders only, and they are not about one person.
+    leader && !person ? loadSalesforce(supabase, campaign) : Promise.resolve([]),
+    leader && !person ? supabase.from("salesforce_sync").select("synced_at, error, lead_sources").maybeSingle() : Promise.resolve({ data: null }),
   ]);
 
   const approvalHours = (approved ?? [])
     .map((r) => (Date.parse(r.approved_at as string) - Date.parse(r.submitted_at as string)) / (60 * 60 * 1000))
     .filter((h) => Number.isFinite(h) && h >= 0);
 
-  const findings = findInsights({ current, previous, benchmarks, campaigns: board, days, now, approvalHours });
+  const findings = findInsights({ current, previous, benchmarks, campaigns: board, days, now, approvalHours, salesforce: crm });
   const nothingYet = !current.length && !previous.length && !board.length;
   const hasResults = current.some((p) => p.metrics);
   const campaignName = campaign ? ((campaigns ?? []).find((c) => c.id === campaign)?.name ?? "This campaign") : null;
@@ -196,6 +201,8 @@ export default async function InsightsPage({ searchParams }: { searchParams: Pro
           </p>
         </Panel>
       )}
+
+      {sync && <SalesforcePanel rows={crm} sync={sync as SalesforceSync} campaigns={campaigns ?? []} />}
 
       <Panel title="AI analysis">
         <AnalysisPanel filter={{ from, to, ...(campaign ? { campaign } : {}), ...(person ? { person } : {}) }} hasResults={hasResults} />

@@ -1,5 +1,7 @@
 "use server";
 
+import { forgetSalesforceData } from "@/lib/salesforce";
+import { SOCIAL_CONNECTIONS, forgetSocialAccount, isSocial, socialCallbackUrl, startState } from "@/lib/social";
 import { randomBytes } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -318,6 +320,24 @@ async function runIntegrationTest(integration: IntegrationDef, config: Record<st
   back("/integrations", outcome.kind, outcome.text);
 }
 
+/** Sends an admin to Facebook, LinkedIn or Salesforce to sign in; /api/social/callback finishes it. */
+export async function startSocialSignIn(formData: FormData) {
+  const { supabase, user } = await requireCapability("integrations.manage", "/integrations");
+  const id = text(formData, "id");
+  if (!isSocial(id)) return back("/integrations", "error", "Unknown integration.");
+  const { data: row } = await supabase.from("integration_connections").select("config").eq("id", id).maybeSingle();
+  const config: Record<string, string> = row ? { ...(row.config as Record<string, string>), ...(await getJsonSecret(integrationSecret(id))) } : {};
+  if (!config.client_id) return back("/integrations", "error", "Save the ID and secret first, then sign in.");
+  let address: string;
+  try {
+    const { state, verifier } = await startState(id, user.id);
+    address = SOCIAL_CONNECTIONS[id].authorizeUrl(config, socialCallbackUrl(), state, verifier);
+  } catch (error) {
+    return back("/integrations", "error", message(error, "The sign-in could not be started."));
+  }
+  redirect(address);
+}
+
 /** Admins disconnect any integration; a requester withdraws their own request. */
 export async function disconnectIntegration(formData: FormData) {
   const { supabase, user, profile } = await requireCapability("integrations.request", "/integrations");
@@ -330,6 +350,8 @@ export async function disconnectIntegration(formData: FormData) {
   const { data: removed } = await supabase.from("integration_connections").delete().eq("id", id).select("id");
   if (!removed?.length) return back("/integrations", "error", "It could not be removed.");
   await deleteSecret(integrationSecret(id));
+  if (isSocial(id)) await forgetSocialAccount(id);
+  if (id === "salesforce") await forgetSalesforceData();
   void audit(supabase, { actorId: user.id, type: isAdmin ? "integration.disconnected" : "integration.withdrawn", detail: { id } });
   revalidatePath("/", "layout");
   back("/integrations", "ok", isAdmin ? "Disconnected." : "Request withdrawn.");

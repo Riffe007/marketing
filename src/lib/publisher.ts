@@ -3,6 +3,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { MEDIA_BUCKET } from "@/lib/media";
 import { safeFetch } from "@/lib/safe-fetch";
 import { getJsonSecret } from "@/lib/secrets";
+import { postDirect, socialRoutes } from "@/lib/social";
+import { PostError } from "@/lib/social/types";
 
 export type PublishSummary = { due: number; sent: number; failed: number; gaveUp: number; reason?: string };
 
@@ -33,19 +35,17 @@ type Claimed = {
  * a repeat. After MAX_PUBLISH_ATTEMPTS failures the scheduler gives up on a piece; the
  * approvers are told by email (see notifications.ts) and can reschedule it to try again.
  *
- * Delivery goes through the connected webhook automation (Zapier, Make, a
- * posting service), which receives the channel and routes it to the right place.
+ * Facebook, Instagram and LinkedIn are posted to directly once an admin has signed in to them.
+ * Everything else goes through the connected webhook automation (Zapier, Make, a posting
+ * service), which receives the channel and routes it to the right place.
  * `client` must be the service-role client: this runs with no one signed in.
  */
 export async function publishDue(client: SupabaseClient): Promise<PublishSummary> {
-  const { data: connection } = await client
-    .from("integration_connections")
-    .select("id")
-    .eq("id", "webhook")
-    .eq("enabled", true)
-    .maybeSingle();
-  const secrets = connection ? await getJsonSecret("integration:webhook") : {};
-  if (!connection || !secrets.url) {
+  const { data: connections } = await client.from("integration_connections").select("id").eq("enabled", true).eq("status", "approved");
+  const connectedIds = (connections ?? []).map((c) => c.id as string);
+  const secrets: Record<string, string> = connectedIds.includes("webhook") ? await getJsonSecret("integration:webhook") : {};
+  const routes = await socialRoutes(connectedIds);
+  if (!secrets.url && !routes.size) {
     const { count } = await client
       .from("content_items")
       .select("id", { count: "exact", head: true })
@@ -57,13 +57,15 @@ export async function publishDue(client: SupabaseClient): Promise<PublishSummary
       sent: 0,
       failed: 0,
       gaveUp: 0,
-      reason: count ? "No publishing automation is connected, so nothing was sent." : undefined,
+      reason: count ? "No social account or publishing automation is connected, so nothing was sent." : undefined,
     };
   }
 
   const { data, error } = await client.rpc("claim_due_content", {
     max_items: 25,
     max_attempts: MAX_PUBLISH_ATTEMPTS,
+    // Without an automation, pieces for other channels keep waiting.
+    only_channels: secrets.url ? null : [...routes.keys()],
   });
   if (error) throw new Error(`Could not pick up due content: ${error.message}`);
   const due = (data ?? []) as Claimed[];
@@ -82,7 +84,25 @@ export async function publishDue(client: SupabaseClient): Promise<PublishSummary
     due.map(async (item) => {
       let result: string;
       let ok = false;
-      try {
+      let final = false;
+      const route = routes.get(item.channel);
+      if (route) {
+        try {
+          const post = await postDirect(client, route, item);
+          ok = true;
+          result = `Posted to ${post.name}.`;
+          await check(
+            client.from("social_posts").upsert({
+              content_item_id: item.id, platform: route.platform, external_id: post.id, posted_at: new Date().toISOString(), checked_at: null, check_error: null,
+            }),
+            "recording where a piece was posted",
+          );
+        } catch (error) {
+          result = error instanceof PostError ? error.message : "Posting failed.";
+          final = error instanceof PostError && error.final;
+          if (!(error instanceof PostError)) console.error("[publisher] posting failed", error);
+        }
+      } else try {
         const res = await safeFetch(secrets.url, {
           method: "POST",
           headers: {
@@ -128,13 +148,13 @@ export async function publishDue(client: SupabaseClient): Promise<PublishSummary
 
       // Released so the next run tries again, unless it has had all its attempts.
       failed++;
-      const givingUp = item.publish_attempts >= MAX_PUBLISH_ATTEMPTS;
+      const givingUp = final || item.publish_attempts >= MAX_PUBLISH_ATTEMPTS;
       if (givingUp) gaveUp++;
       await check(
         client
           .from("content_items")
           .update({
-            publish_result: givingUp ? `Stopped after ${item.publish_attempts} attempts. Last error: ${result}` : result,
+            publish_result: final ? result : givingUp ? `Stopped after ${item.publish_attempts} attempts. Last error: ${result}` : result,
             publish_claimed_at: null,
             ...(givingUp ? { publish_gave_up_at: new Date().toISOString() } : {}),
           })
