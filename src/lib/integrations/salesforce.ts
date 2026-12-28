@@ -1,39 +1,12 @@
-import { httpsUrl, readJson, type IntegrationDef } from "./types";
-
-const API = "/services/data/v61.0";
-
-// Uses the OAuth client-credentials flow of a Salesforce External Client App / Connected App.
-async function connect(config: Record<string, string>) {
-  const base = httpsUrl(config.instance_url, ".salesforce.com").origin;
-  const res = await fetch(`${base}/services/oauth2/token`, {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded" },
-    body: new URLSearchParams({
-      grant_type: "client_credentials",
-      client_id: config.client_id,
-      client_secret: config.client_secret,
-    }),
-  });
-  const data = (await readJson(res)) as { access_token?: string; error_description?: string };
-  if (!res.ok || !data.access_token) {
-    throw new Error(`Salesforce sign-in failed: ${data.error_description ?? res.status}`);
-  }
-  return { base, headers: { Authorization: `Bearer ${data.access_token}` } };
-}
-
-async function check(res: Response) {
-  const data = await readJson(res);
-  if (!res.ok) throw new Error(`Salesforce returned ${res.status}: ${JSON.stringify(data).slice(0, 500)}`);
-  return data;
-}
+import { salesforceRequest } from "@/lib/salesforce";
+import { httpsUrl, type IntegrationDef } from "./types";
 
 export const salesforce: IntegrationDef = {
   id: "salesforce",
   name: "Salesforce",
-  // No tool reads records: names, emails and health details must never reach a model. Reading
-  // will come back as counts and lists over fields an admin marks safe, agreed with SAVI's
-  // Salesforce team.
-  description: "Create records such as tasks and campaign members. Looking up people comes later, without sharing personal details with the AI.",
+  // No tool reads records: names, emails and health details must never reach a model. Insights
+  // reads campaign totals only (see lib/salesforce).
+  description: "See each campaign's responses, gifts and costs in Insights, and create records such as tasks. Only totals are read, never people's details.",
   colors: ["#00a1e0", "#0b5cab"],
   requestable: true,
   fields: [
@@ -47,9 +20,17 @@ export const salesforce: IntegrationDef = {
       key: "client_secret",
       label: "Consumer secret",
       secret: true,
-      help: "From a Connected App with the client-credentials flow enabled and a run-as user.",
+      help: "From the External Client App in Salesforce Setup.",
     },
   ],
+  signIn: {
+    setupUrl: "https://login.salesforce.com",
+    steps: [
+      "In Salesforce Setup, open External Client App Manager and create an app with OAuth turned on. This needs a Salesforce administrator.",
+      'Paste the return address below as its callback URL, and add the scopes "Manage user data via APIs (api)" and "Perform requests at any time (refresh_token)".',
+      "Copy the consumer key and secret here with your Salesforce address and press Connect, then Sign in. Use a Salesforce account that can see campaigns.",
+    ],
+  },
   validate(config) {
     try {
       httpsUrl(config.instance_url, ".salesforce.com");
@@ -59,10 +40,7 @@ export const salesforce: IntegrationDef = {
     }
   },
   async test(config) {
-    const { base, headers } = await connect(config);
-    const data = (await check(await fetch(`${base}${API}/limits`, { headers }))) as {
-      DailyApiRequests?: { Remaining: number };
-    };
+    const data = (await salesforceRequest(config, "/limits")) as { DailyApiRequests?: { Remaining: number } };
     return `Connected. ${data.DailyApiRequests?.Remaining ?? "Unknown"} API requests remaining today.`;
   },
   tools: [
@@ -91,14 +69,7 @@ export const salesforce: IntegrationDef = {
       async execute(args, ctx) {
         const object = String(args.object ?? "");
         if (!/^[A-Za-z][A-Za-z0-9_]*$/.test(object)) throw new Error("Invalid object name.");
-        const { base, headers } = await connect(ctx.config);
-        return check(
-          await fetch(`${base}${API}/sobjects/${object}`, {
-            method: "POST",
-            headers: { ...headers, "Content-Type": "application/json" },
-            body: JSON.stringify(args.fields ?? {}),
-          }),
-        );
+        return salesforceRequest(ctx.config, `/sobjects/${object}`, { method: "POST", body: JSON.stringify(args.fields ?? {}) });
       },
     },
   ],

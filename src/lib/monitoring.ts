@@ -292,8 +292,8 @@ export async function loadOperations(supabase: SupabaseClient, now: number): Pro
   checks.push(
     stuck
       ? { name: "Publishing", state: "critical", detail: `${plural(stuck, "piece")} could not be sent after every attempt`, href: "/calendar" }
-      : !connected.has("webhook")
-        ? { name: "Publishing", state: "warning", detail: "No publishing automation connected", href: "/integrations" }
+      : !["webhook", "meta", "linkedin"].some((id) => connected.has(id))
+        ? { name: "Publishing", state: "warning", detail: "No social account or publishing automation connected", href: "/integrations" }
         : late
           ? { name: "Publishing", state: "warning", detail: `${plural(late, "piece")} overdue to send`, href: "/calendar" }
           : { name: "Publishing", state: "good", detail: `${sent} sent in 24 hours${failedSends ? `, ${failedSends} retried` : ""}` },

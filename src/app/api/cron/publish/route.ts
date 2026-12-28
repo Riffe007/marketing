@@ -4,6 +4,8 @@ import { fromScheduler } from "@/lib/cron";
 import { processGraphBacklog } from "@/lib/knowledge/extract";
 import { sendNotifications } from "@/lib/notifications";
 import { publishDue } from "@/lib/publisher";
+import { syncSalesforce } from "@/lib/salesforce";
+import { collectResults } from "@/lib/social";
 import { finishStuckVideos } from "@/lib/videos";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -53,6 +55,14 @@ export async function GET(request: Request) {
     console.error("[cron] video sweep failed", error);
     return 0;
   });
+  const results = await collectResults(client).catch((error) => {
+    console.error("[cron] collecting results failed", error);
+    return null;
+  });
+  const salesforce = await syncSalesforce(client).catch((error) => {
+    console.error("[cron] Salesforce sync failed", error);
+    return null;
+  });
   await sendNotifications(client, "reason" in publishing ? publishing.reason : undefined);
 
   // Knowledge documents waiting to be read into the knowledge graph, in the time left (a minute
@@ -85,6 +95,8 @@ export async function GET(request: Request) {
     publishing,
     automations: { due: due.length, started: count("started"), skipped: count("skipped"), failed: count("failed") },
     videos,
+    results,
+    salesforce,
     graph,
   });
 }

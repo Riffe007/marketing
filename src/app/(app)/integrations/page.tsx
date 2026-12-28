@@ -12,12 +12,16 @@ import {
   disconnectIntegration,
   saveIntegration,
   startMcpSignIn,
+  startSocialSignIn,
   testIntegration,
   testIntegrationRequest,
   testMcpServer,
   updateMcpServer,
 } from "../platform-actions";
 import { can } from "@/lib/policy";
+import { expired, isSocial, socialAccount, socialCallbackUrl } from "@/lib/social";
+
+const day = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "America/New_York" });
 
 export default async function IntegrationsPage({ searchParams }: PageProps<"/integrations">) {
   const { supabase, profile } = await requireProfile();
@@ -48,6 +52,18 @@ export default async function IntegrationsPage({ searchParams }: PageProps<"/int
     if (!saved.has(integration.id) || !mayFill(integration)) continue;
     const secrets = await getJsonSecret(`integration:${integration.id}`);
     savedSecrets.set(integration.id, new Set(Object.keys(secrets)));
+  }
+  // Only the account's name and expiry are shown; the sign-in itself stays on the server.
+  const social = new Map<string, { name: string; expired: boolean; until: string | null }>();
+  for (const id of isAdmin ? [...connected].filter(isSocial) : []) {
+    const account = await socialAccount(id);
+    if (account) {
+      social.set(id, {
+        name: account.accountName + (account.instagramName ? ` and @${account.instagramName}` : ""),
+        expired: expired(account),
+        until: account.expiresAt ? day.format(new Date(account.expiresAt)) : null,
+      });
+    }
   }
   // Everyone sees what is connected; requests only their own, and approvers all of them.
   const visible = <T extends { status: string; requested_by: string | null }>(rows: T[]) =>
@@ -111,7 +127,40 @@ export default async function IntegrationsPage({ searchParams }: PageProps<"/int
                 <p className="text-sm text-slate-700">Approver&apos;s note: {request.review_note}</p>
               )}
 
-              <div>
+              {integration.signIn && isAdmin && (
+                <div className="space-y-2 text-sm text-slate-700">
+                  <ol className="list-decimal space-y-1 pl-5">
+                    {integration.signIn.steps.map((step) => (
+                      <li key={step}>{step}</li>
+                    ))}
+                  </ol>
+                  <p>
+                    <a className="underline" href={integration.signIn.setupUrl} target="_blank" rel="noreferrer">
+                      Open the developer page
+                    </a>
+                  </p>
+                  <p>
+                    Return address: <code className="select-all break-all rounded bg-slate-100 px-1">{socialCallbackUrl()}</code>
+                  </p>
+                  {isConnected && (
+                    <form action={startSocialSignIn} className="flex flex-wrap items-center gap-2">
+                      <input type="hidden" name="id" value={integration.id} />
+                      <button className={social.has(integration.id) ? "btn-secondary" : "btn"}>
+                        {social.has(integration.id) ? "Sign in again" : "Sign in"}
+                      </button>
+                      <span>
+                        {!social.has(integration.id)
+                          ? "Not signed in yet."
+                          : social.get(integration.id)!.expired
+                            ? "The sign-in has expired. Sign in again."
+                            : `Signed in to ${social.get(integration.id)!.name}${social.get(integration.id)!.until ? ` until ${social.get(integration.id)!.until}` : ""}.`}
+                      </span>
+                    </form>
+                  )}
+                </div>
+              )}
+
+              {integration.tools.length > 0 && <div>
                 <p className="text-xs font-medium uppercase tracking-wide text-slate-500">
                   Tools for agents
                 </p>
@@ -122,7 +171,7 @@ export default async function IntegrationsPage({ searchParams }: PageProps<"/int
                     </li>
                   ))}
                 </ul>
-              </div>
+              </div>}
 
               {mayFill(integration) ? (
                 <form className="space-y-3 border-t border-slate-200 pt-4">
