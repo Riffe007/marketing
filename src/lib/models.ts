@@ -162,10 +162,14 @@ async function pickModel(supabase: SupabaseClient, id: string | null | undefined
   return { row, apiKey };
 }
 
-/** Knowledge base search always uses OpenAI embeddings, so it needs the OpenAI provider's key. */
+/**
+ * Knowledge base search always uses OpenAI embeddings, so it needs an OpenAI key. With more than
+ * one OpenAI provider, the one the default writing model uses comes first: an older entry may hold
+ * a key that no longer works.
+ */
 export async function embeddingClient(supabase: SupabaseClient): Promise<OpenAI> {
-  const providers = await listProviders(supabase);
-  const openaiProvider = providers.find((p) => p.preset === "openai");
+  const [models, providers] = await Promise.all([listModels(supabase, true, "chat"), listProviders(supabase)]);
+  const openaiProvider = [...models.map((m) => m.llm_providers), ...providers].find((p) => p?.preset === "openai");
   const apiKey =
     (openaiProvider && (await providerKey(openaiProvider))) || process.env.OPENAI_API_KEY || null;
   if (!apiKey) {
