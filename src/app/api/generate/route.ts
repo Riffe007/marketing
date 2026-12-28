@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { aiProblem } from "@/lib/ai/errors";
 import { CHANNEL_IDS } from "@/lib/channels";
 import { retrieveContext, type KbMatch } from "@/lib/kb";
 import { resolveChat } from "@/lib/models";
@@ -68,7 +69,7 @@ export async function POST(request: Request) {
           }
         } catch (error) {
           console.error("Generation stream failed", error);
-          controller.enqueue(encoder.encode("\n\n[Generation was interrupted. Please try again.]"));
+          controller.enqueue(encoder.encode(`\n\n[${aiProblem(error, profile.role === "admin") ?? "Generation was interrupted. Please try again."}]`));
         } finally {
           void recordUsage(supabase, { userId: user.id, feature: "draft", model, inputChars: JSON.stringify(input).length + context.reduce((n, c) => n + c.content.length, 0), outputChars });
           controller.close();

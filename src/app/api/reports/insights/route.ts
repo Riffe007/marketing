@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { aiProblem } from "@/lib/ai/errors";
 import { resolveChat } from "@/lib/models";
 import { audit, recordUsage } from "@/lib/policy";
 import { loadBenchmarks, loadPieces, readFilter, scopeFilter } from "@/lib/report-data";
@@ -85,7 +86,7 @@ export async function POST(request: Request) {
           }
         } catch (error) {
           console.error("Insights stream failed", error);
-          controller.enqueue(encoder.encode("\n\n[The analysis was interrupted. Please try again.]"));
+          controller.enqueue(encoder.encode(`\n\n[${aiProblem(error, profile.role === "admin") ?? "The analysis was interrupted. Please try again."}]`));
         } finally {
           void recordUsage(supabase, { userId: user.id, feature: "insights", model, inputChars: summary.length, outputChars });
           controller.close();

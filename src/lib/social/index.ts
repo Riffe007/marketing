@@ -7,6 +7,7 @@ import * as salesforce from "@/lib/salesforce";
 import { deleteSecret, setSecret } from "@/lib/secrets";
 import * as linkedin from "./linkedin";
 import * as meta from "./meta";
+import * as x from "./x";
 import { accountKey, readJsonSecret, saveSocialAccount, socialAccount } from "./store";
 import { PostError, publicText, type OutgoingPost, type SocialAccount, type SocialPlatform, type SocialResults } from "./types";
 
@@ -16,8 +17,8 @@ type Connection = {
   finishSignIn: (config: Record<string, string>, code: string, redirectUri: string, verifier: string) => Promise<SocialAccount>;
   check: (account: SocialAccount) => Promise<string>;
 };
-export type SocialConnection = "meta" | "linkedin" | "salesforce";
-export const SOCIAL_CONNECTIONS: Record<SocialConnection, Connection> = { meta, linkedin, salesforce };
+export type SocialConnection = "meta" | "linkedin" | "x" | "salesforce";
+export const SOCIAL_CONNECTIONS: Record<SocialConnection, Connection> = { meta, linkedin, x, salesforce };
 export const isSocial = (id: string): id is SocialConnection => Object.hasOwn(SOCIAL_CONNECTIONS, id);
 
 export const socialCallbackUrl = () => `${hubOrigin()}/api/social/callback`;
@@ -54,19 +55,21 @@ type Route = { platform: SocialPlatform; account: SocialAccount };
 /** Which channels can be posted to directly right now. An expired sign-in stays listed, so its pieces fail with the reason. */
 export async function socialRoutes(connectedIds: string[]): Promise<Map<string, Route>> {
   const routes = new Map<string, Route>();
-  const [m, l] = await Promise.all([
+  const [m, l, xAccount] = await Promise.all([
     connectedIds.includes("meta") ? socialAccount("meta") : null,
     connectedIds.includes("linkedin") ? socialAccount("linkedin") : null,
+    connectedIds.includes("x") ? socialAccount("x") : null,
   ]);
   if (m) routes.set("facebook", { platform: "facebook", account: m });
   if (m?.instagramId) routes.set("instagram", { platform: "instagram", account: m });
   if (l) routes.set("linkedin", { platform: "linkedin", account: l });
+  if (xAccount) routes.set("x", { platform: "x", account: xAccount });
   return routes;
 }
 
-const POST = { facebook: meta.postToFacebook, instagram: meta.postToInstagram, linkedin: linkedin.postToLinkedIn };
-const RESULTS = { facebook: meta.facebookResults, instagram: meta.instagramResults, linkedin: linkedin.linkedInResults };
-const NAMES: Record<SocialPlatform, string> = { facebook: "Facebook", instagram: "Instagram", linkedin: "LinkedIn" };
+const POST = { facebook: meta.postToFacebook, instagram: meta.postToInstagram, linkedin: linkedin.postToLinkedIn, x: x.postToX };
+const RESULTS = { facebook: meta.facebookResults, instagram: meta.instagramResults, linkedin: linkedin.linkedInResults, x: x.xResults };
+const NAMES: Record<SocialPlatform, string> = { facebook: "Facebook", instagram: "Instagram", linkedin: "LinkedIn", x: "X" };
 
 /** Posts one approved piece and returns the platform's ID for it. */
 export async function postDirect(client: SupabaseClient, route: Route, item: { body: string; media_id: string | null }) {
@@ -119,7 +122,8 @@ export function toMetrics(results: SocialResults) {
 }
 
 /**
- * Brings back results for posts from the last 30 days, each at most every six hours. Sign-ups and
+ * Brings back results for posts from the last 30 days, each at most every six hours (daily for X,
+ * which charges for every reading). Sign-ups and
  * spend typed in by people are kept: the platforms do not know them.
  */
 export async function collectResults(client: SupabaseClient, limit = 20): Promise<{ updated: number; failed: number }> {
@@ -133,7 +137,9 @@ export async function collectResults(client: SupabaseClient, limit = 20): Promis
     .select("content_item_id, platform, external_id")
     .in("platform", usable.map((r) => r.platform))
     .gte("posted_at", new Date(Date.now() - 30 * day).toISOString())
-    .or(`checked_at.is.null,checked_at.lt.${new Date(Date.now() - day / 4).toISOString()}`)
+    .or(
+      `checked_at.is.null,checked_at.lt.${new Date(Date.now() - day).toISOString()},and(platform.neq.x,checked_at.lt.${new Date(Date.now() - day / 4).toISOString()})`,
+    )
     .order("checked_at", { nullsFirst: true })
     .limit(limit);
   let updated = 0;

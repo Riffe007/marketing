@@ -3,7 +3,8 @@ import { createHash } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { httpsUrl } from "@/lib/integrations/types";
 import { getJsonSecret } from "@/lib/secrets";
-import { saveSocialAccount, socialAccount } from "@/lib/social/store";
+import { renewAccount } from "@/lib/social/renew";
+import { socialAccount } from "@/lib/social/store";
 import { PostError, type SocialAccount } from "@/lib/social/types";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -72,37 +73,12 @@ export async function check(account: SocialAccount) {
 const get = (base: string, access: string, path: string, init: RequestInit = {}) =>
   send(`${base}${API}${path}`, { ...init, headers: { "Content-Type": "application/json", Authorization: `Bearer ${access}` } });
 
-/**
- * A new access token. Each refresh token works once and using it twice ends the sign-in, so only
- * one request refreshes at a time and the others pick up what it saved.
- */
-async function refresh(config: Config, stale: string): Promise<SocialAccount> {
-  const db = createAdminClient();
-  if (!db) throw new PostError("Server is not configured.");
-  for (let i = 0; i < 20; i++) {
-    const { data: mine, error } = await db.rpc("take_hub_lock", { lock_name: "salesforce-refresh", seconds: 60 });
-    if (error) throw new Error(error.message);
-    if (mine) {
-      try {
-        const account = await socialAccount("salesforce");
-        if (!account?.refreshToken || !account.instanceUrl) throw new PostError(SIGN_IN_AGAIN, true);
-        if (account.token !== stale) return account;
-        const got = await token(account.instanceUrl, {
-          grant_type: "refresh_token", refresh_token: account.refreshToken, client_id: config.client_id, client_secret: config.client_secret,
-        });
-        const next = { ...account, token: got.access, refreshToken: got.refresh ?? account.refreshToken };
-        await saveSocialAccount("salesforce", next);
-        return next;
-      } finally {
-        await db.from("hub_locks").delete().eq("name", "salesforce-refresh");
-      }
-    }
-    await new Promise((resolve) => setTimeout(resolve, 500));
-    const account = await socialAccount("salesforce");
-    if (account && account.token !== stale) return account;
-  }
-  throw new PostError("Salesforce is busy. Try again in a minute.");
-}
+const refresh = (config: Config, stale: string) =>
+  renewAccount("salesforce", stale, SIGN_IN_AGAIN, (account) =>
+    token(account.instanceUrl!, {
+      grant_type: "refresh_token", refresh_token: account.refreshToken, client_id: config.client_id, client_secret: config.client_secret,
+    }),
+  );
 
 /** One call to Salesforce: as the admin who signed in, or as the app itself when nobody has. */
 export async function salesforceRequest(config: Config, path: string, init: RequestInit = {}): Promise<unknown> {
