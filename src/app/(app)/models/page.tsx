@@ -21,6 +21,13 @@ export default async function ModelsPage({ searchParams }: PageProps<"/models">)
     listProvidersWithStatus(supabase),
     listModels(supabase),
   ]);
+  // Two entries for the same company are numbered, so a model shows whose key it uses.
+  const names = new Map(
+    providers.map((p, i) => {
+      const nth = providers.slice(0, i + 1).filter((other) => other.name === p.name).length;
+      return [p.id, nth > 1 ? `${p.name} (${nth})` : p.name];
+    }),
+  );
 
   return (
     <div className="space-y-6">
@@ -48,7 +55,7 @@ export default async function ModelsPage({ searchParams }: PageProps<"/models">)
                 return (
                   <li key={provider.id} className="space-y-3 py-4 first:pt-0 last:pb-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      <p className="font-medium text-slate-900">{provider.name}</p>
+                      <p className="font-medium text-slate-900">{names.get(provider.id)}</p>
                       <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${status.className}`}>
                         {status.text}
                       </span>
@@ -65,7 +72,7 @@ export default async function ModelsPage({ searchParams }: PageProps<"/models">)
                           name="api_key"
                           type="password"
                           autoComplete="off"
-                          aria-label={`API key for ${provider.name}`}
+                          aria-label={`API key for ${names.get(provider.id)}`}
                           className="input max-w-xs font-mono"
                           placeholder={provider.keySource === "hub" ? "Paste a new key to replace it" : "Paste the API key"}
                         />
@@ -102,7 +109,7 @@ export default async function ModelsPage({ searchParams }: PageProps<"/models">)
               <ul className="mt-3 divide-y divide-slate-200">
                 {models.map((model) => (
                   <li key={model.id} className="flex flex-wrap items-center gap-3 py-3">
-                    <div className="min-w-0 flex-1">
+                    <div className="min-w-48 flex-1">
                       <p className="font-medium text-slate-900">
                         {model.label}
                         {model.is_default && (
@@ -118,7 +125,7 @@ export default async function ModelsPage({ searchParams }: PageProps<"/models">)
                       </p>
                       <p className="truncate text-xs text-slate-500">
                         {MODEL_KINDS.find((k) => k.id === model.kind)?.label} ·{" "}
-                        <span className="font-mono">{model.model_id}</span> · {model.llm_providers.name}
+                        <span className="font-mono">{model.model_id}</span> · {names.get(model.provider_id)}
                       </p>
                     </div>
                     {isAdmin && !model.is_default && (
@@ -155,7 +162,7 @@ export default async function ModelsPage({ searchParams }: PageProps<"/models">)
                   <select id="provider_id" name="provider_id" className="input">
                     {providers.map((p) => (
                       <option key={p.id} value={p.id}>
-                        {p.name}
+                        {names.get(p.id)}
                       </option>
                     ))}
                   </select>

@@ -1,5 +1,6 @@
 "use server";
 
+import { aiProblem } from "@/lib/ai/errors";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { after } from "next/server";
@@ -195,7 +196,7 @@ async function storeDocument(supabase: Supabase, title: string, text: string): P
     vectors = await embed(supabase, chunks);
   } catch (error) {
     console.error("Embedding failed", error);
-    return error instanceof Error ? error.message : "Could not process the document.";
+    return aiProblem(error, profile.role === "admin") ?? (error instanceof Error ? error.message : "Could not process the document.");
   }
 
   const { data: doc, error: docError } = await supabase

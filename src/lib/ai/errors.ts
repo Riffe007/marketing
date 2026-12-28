@@ -25,6 +25,7 @@ export function aiProblem(error: unknown, detail = false): string | null {
 
   const words = [e.code, e.type, e.error?.type, e.error?.error?.type, e.message].filter(Boolean).join(" ");
   // The provider's message for a bad key repeats part of the key, so it is never shown.
+  if (e.status === 401 && /expired/i.test(words)) return "The saved AI key has expired. An admin can create a new one with the provider and save it under AI models.";
   if (e.status === 401) return "The AI provider did not accept the saved key. An admin can save a new one under AI models.";
   if (NO_CREDIT.test(words)) {
     return "The AI account has no credit left. An admin needs to add credit on the provider's billing page. A ChatGPT subscription does not cover this.";
