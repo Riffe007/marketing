@@ -6,6 +6,7 @@ import { hubEmailHtml, sendHubEmail } from "@/lib/email";
 import { hubOrigin } from "@/lib/origin";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
+import { TEMP_PASSWORD_FLAG, mustChangePassword } from "@/lib/temp-password";
 
 function credentials(formData: FormData) {
   return {
@@ -103,13 +104,31 @@ export async function requestPasswordReset(formData: FormData) {
   done();
 }
 
-/** Sets a new password for the person signed in through their reset link. */
+/** Sets a new password for the person signed in through their reset link or a temporary password. */
 export async function setNewPassword(formData: FormData) {
   const password = String(formData.get("password") ?? "");
   if (password.length < 8) redirect(`/reset-password?error=${encodeURIComponent("Use a password of at least 8 characters.")}`);
   const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) redirect("/login");
+  // Supabase refuses the password they already have, so a temporary one cannot be kept.
   const { error } = await supabase.auth.updateUser({ password });
-  if (error) redirect(`/reset-password?error=${encodeURIComponent(error.message)}`);
+  if (error) {
+    const message = error.code === "same_password" ? "Choose a password different from your current one." : error.message;
+    redirect(`/reset-password?error=${encodeURIComponent(message)}`);
+  }
+  if (mustChangePassword(user)) {
+    // Only the server's own key can lift the mark.
+    const cleared = await createAdminClient()?.auth.admin.updateUserById(user.id, { app_metadata: { [TEMP_PASSWORD_FLAG]: false } });
+    if (!cleared || cleared.error) {
+      console.error("Could not lift the temporary password mark", cleared?.error?.message ?? "no server key");
+      redirect(
+        `/reset-password?error=${encodeURIComponent("Your new password was saved, but the hub could not open your account. Ask an admin to reset your password.")}`,
+      );
+    }
+  }
   redirect("/");
 }
 

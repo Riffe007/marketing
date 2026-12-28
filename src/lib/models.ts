@@ -1,7 +1,7 @@
 import "server-only";
 import Anthropic from "@anthropic-ai/sdk";
 import OpenAI from "openai";
-import { ClaudeChat, OpenAIChat, type ChatClient } from "@/lib/ai/chat";
+import { ClaudeChat, OpenAIChat, OpenAIResponsesChat, type ChatClient } from "@/lib/ai/chat";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { getSecret, savedSecretNames } from "@/lib/secrets";
 
@@ -104,7 +104,11 @@ export function claudeClientFor(apiKey: string) {
 
 /** A chat client for this provider. */
 export function chatClientFor(provider: ProviderRow, apiKey: string): ChatClient {
-  return isClaude(provider) ? new ClaudeChat(claudeClientFor(apiKey)) : new OpenAIChat(clientFor(provider, apiKey));
+  if (isClaude(provider)) return new ClaudeChat(claudeClientFor(apiKey));
+  const client = clientFor(provider, apiKey);
+  // OpenAI's current models take tools only through its Responses API. Compatible providers
+  // (Gemini, OpenRouter, others) offer the older Chat Completions one.
+  return provider.preset === "openai" && !provider.base_url ? new OpenAIResponsesChat(client) : new OpenAIChat(client);
 }
 
 /** Checks a key by listing the provider's models. */

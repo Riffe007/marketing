@@ -11,7 +11,7 @@ export const PROVIDER_PRESETS = [
     name: "OpenAI",
     baseUrl: "",
     keyEnv: "OPENAI_API_KEY",
-    example: "gpt-5-mini",
+    example: "gpt-6.1-terra",
     keyHelp: "Create a key at platform.openai.com under API keys.",
   },
   {

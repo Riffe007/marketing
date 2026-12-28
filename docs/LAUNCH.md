@@ -71,7 +71,7 @@ Section 7 moves GitHub, Vercel and Supabase over as well.
 
 Sign in as an admin and work down the sidebar:
 
-1. **People.** Invite the SAVI admin. Use the "Invite an admin from SAVI" link on Settings, which opens the invite form with Admin already chosen. Until email is connected, use **Copy link** and send the link yourself. Once they join, Settings stops warning about having fewer than two admins.
+1. **People.** Invite the SAVI admin. Use the "Invite an admin from SAVI" link on Settings, which opens the invite form with Admin already chosen. Until email is connected, use **Create an account**, which makes a temporary password to pass on (they choose their own at first sign-in), or **Copy link**. Once they join, Settings stops warning about having fewer than two admins.
 2. **AI models.**
    - Add a provider called Anthropic, paste the Claude key and press **Test**.
    - Add a model: `claude-opus-5-5`. Use it for writing, chat, agents and plans.
@@ -150,7 +150,8 @@ Do this while Tim is still an admin, so each step can be checked.
    - Merge a small change to confirm a deploy still runs.
 5. **In the hub.**
    - The SAVI admin invites a second SAVI admin.
-   - Once that admin is active, the SAVI admin switches Tim's account off under People. The hub refuses to switch off the last active admin, so it cannot be locked out.
+   - Once that admin is active, Tim changes their own role under People to Advisor. That ends the supreme admin protection, which stops other admins changing the account.
+   - The SAVI admin then switches Tim's account off. The hub refuses to switch off the last active admin, so it cannot be locked out.
 6. **Remove Tim** from the GitHub organization, the Vercel team and the Supabase organization.
 
 ## 8. When SAVI needs a developer

@@ -1,8 +1,9 @@
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { mustChangePassword } from "@/lib/temp-password";
 import { setNewPassword } from "../login/actions";
 
-/** Reached from a password-reset email, which has just signed the person in. */
+/** Reached from a password-reset email, or after signing in with a temporary password. */
 export default async function ResetPasswordPage({ searchParams }: PageProps<"/reset-password">) {
   const { error } = await searchParams;
   const supabase = await createClient();
@@ -24,6 +25,9 @@ export default async function ResetPasswordPage({ searchParams }: PageProps<"/re
             </p>
           )}
           <p className="text-sm text-slate-600">For {user.email}</p>
+          {mustChangePassword(user) && (
+            <p className="text-sm text-slate-600">You signed in with a temporary password. Choose your own to open the hub.</p>
+          )}
           <div>
             <label className="label" htmlFor="password">
               New password
