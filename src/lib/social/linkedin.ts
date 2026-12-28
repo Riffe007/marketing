@@ -2,17 +2,17 @@ import { PostError, call, chooseAccount, type OutgoingPost, type SocialAccount, 
 
 // A LinkedIn company page, through LinkedIn's Community Management API.
 const REST = "https://api.linkedin.com/rest";
-/** LinkedIn retires each version after about a year: move this forward before November 2027. */
-const VERSION = "202611";
+/** LinkedIn retires each version after about a year. An admin can enter a newer one on the card, without code. */
+export const DEFAULT_VERSION = "202611";
 const SCOPES = ["w_organization_social", "r_organization_social", "rw_organization_admin"];
 
-const headers = (token: string) => ({
+const headers = (token: string, version = DEFAULT_VERSION) => ({
   Authorization: `Bearer ${token}`,
-  "LinkedIn-Version": VERSION,
+  "LinkedIn-Version": version,
   "X-Restli-Protocol-Version": "2.0.0",
   "Content-Type": "application/json",
 });
-const get = (path: string, token: string) => call("LinkedIn", `${REST}/${path}`, { headers: headers(token) }).then((r) => r.data);
+const get = (path: string, token: string, version?: string) => call("LinkedIn", `${REST}/${path}`, { headers: headers(token, version) }).then((r) => r.data);
 const organization = (id: string) => `urn:li:organization:${id}`;
 
 export function authorizeUrl(config: Record<string, string>, redirectUri: string, state: string) {
@@ -29,19 +29,20 @@ export async function finishSignIn(config: Record<string, string>, code: string,
     }),
   });
   const token = String(data.access_token ?? "");
-  const acls = (await get("organizationAcls?q=roleAssignee&role=ADMINISTRATOR&state=APPROVED&count=50", token)) as {
+  const version = config.api_version || undefined;
+  const acls = (await get("organizationAcls?q=roleAssignee&role=ADMINISTRATOR&state=APPROVED&count=50", token, version)) as {
     elements?: { organization?: string; organizationTarget?: string }[];
   };
   const ids = [...new Set((acls.elements ?? []).map((e) => (e.organization ?? e.organizationTarget ?? "").split(":").pop()!).filter((id) => /^\d+$/.test(id)))];
   const found = await Promise.all(
-    ids.map(async (id) => ({ id, name: await get(`organizations/${id}`, token).then((o) => String(o.localizedName ?? id), () => id) })),
+    ids.map(async (id) => ({ id, name: await get(`organizations/${id}`, token, version).then((o) => String(o.localizedName ?? id), () => id) })),
   );
   const page = chooseAccount(found, config.account, "LinkedIn company page");
-  return { token, accountId: page.id, accountName: page.name, expiresAt: Date.now() + Number(data.expires_in ?? 0) * 1000 };
+  return { token, accountId: page.id, accountName: page.name, apiVersion: version, expiresAt: Date.now() + Number(data.expires_in ?? 0) * 1000 };
 }
 
 export async function check(account: SocialAccount) {
-  const org = await get(`organizations/${account.accountId}`, account.token);
+  const org = await get(`organizations/${account.accountId}`, account.token, account.apiVersion);
   return `LinkedIn page "${org.localizedName ?? account.accountName}"`;
 }
 
@@ -53,7 +54,7 @@ export async function postToLinkedIn(account: SocialAccount, post: OutgoingPost)
   if (post.image) {
     const { data } = await call("LinkedIn", `${REST}/images?action=initializeUpload`, {
       method: "POST",
-      headers: headers(account.token),
+      headers: headers(account.token, account.apiVersion),
       body: JSON.stringify({ initializeUploadRequest: { owner: organization(account.accountId) } }),
     });
     const { uploadUrl, image: urn } = (data.value ?? {}) as { uploadUrl?: string; image?: string };
@@ -67,7 +68,7 @@ export async function postToLinkedIn(account: SocialAccount, post: OutgoingPost)
     `${REST}/posts`,
     {
       method: "POST",
-      headers: headers(account.token),
+      headers: headers(account.token, account.apiVersion),
       body: JSON.stringify({
         author: organization(account.accountId),
         commentary: escapeCommentary(post.text),
@@ -88,6 +89,7 @@ export async function linkedInResults(account: SocialAccount, id: string): Promi
   const data = (await get(
     `organizationalEntityShareStatistics?q=organizationalEntity&organizationalEntity=${encodeURIComponent(organization(account.accountId))}&${list}=List(${encodeURIComponent(id)})`,
     account.token,
+    account.apiVersion,
   )) as { elements?: { totalShareStatistics?: Record<string, number> }[] };
   // LinkedIn leaves out posts nobody has seen yet.
   const s = data.elements?.[0]?.totalShareStatistics ?? {};

@@ -80,7 +80,7 @@ Sign in as an admin and work down the sidebar:
 3. **Integrations.**
    - **Resend:** paste the API key and a From address on the verified domain, such as `hub@savivets.org`.
    - **Webhooks:** connect posting tools (for example Zapier or Make) to reach other channels.
-   - **Facebook and Instagram, LinkedIn:** follow the steps on each card, then press **Sign in**. LinkedIn must first approve the app for its Community Management API.
+   - **Facebook and Instagram, LinkedIn, X:** follow the steps on each card, then press **Sign in**. LinkedIn must first approve the app for its Community Management API.
    - **Salesforce:** a Salesforce administrator creates an External Client App, then an admin presses **Sign in**. The hub reads campaign totals only, never people's records. Agree this with SAVI's Salesforce team first.
    - Anyone can request an integration. It goes live only once an approver approves it.
 4. **Settings.**

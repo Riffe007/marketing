@@ -16,6 +16,7 @@ describe("why the AI refused", () => {
   });
   it("never repeats a key, and keeps the provider's words for admins", () => {
     expect(aiProblem(refusal(401, { message: "Incorrect API key provided: sk-abc" }), true)).not.toContain("sk-");
+    expect(aiProblem(refusal(401, { message: "Your API key has expired. Create a new API key to continue." }))).toMatch(/has expired/);
     const bad = refusal(400, { message: "Invalid schema" });
     expect(aiProblem(bad, true)).toContain("Invalid schema");
     expect(aiProblem(bad)).not.toContain("Invalid schema");

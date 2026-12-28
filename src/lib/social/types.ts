@@ -9,12 +9,14 @@ export type SocialAccount = {
   instagramName?: string;
   /** When the sign-in stops working (ms since epoch); absent when it does not expire. */
   expiresAt?: number;
-  /** Salesforce only: where the organization lives, and what renews its short-lived token. */
+  /** Salesforce only: where the organization lives. Salesforce and X: what renews the short-lived token. */
   instanceUrl?: string;
   refreshToken?: string;
+  /** LinkedIn only: the version of its API to use. */
+  apiVersion?: string;
 };
 
-export type SocialPlatform = "facebook" | "instagram" | "linkedin";
+export type SocialPlatform = "facebook" | "instagram" | "linkedin" | "x";
 
 export type OutgoingPost = {
   text: string;
@@ -29,6 +31,8 @@ export class PostError extends Error {
   constructor(
     message: string,
     readonly final = false,
+    /** The platform's own status code, when it answered. */
+    readonly status?: number,
   ) {
     super(message);
   }
@@ -37,9 +41,9 @@ export class PostError extends Error {
 type Reply = { data: Record<string, unknown>; headers: Headers };
 
 const errorText = (data: unknown, status: number) => {
-  const d = data as { error?: { message?: string } | string; error_description?: string; message?: string } | null;
+  const d = data as { error?: { message?: string } | string; error_description?: string; message?: string; detail?: string; errors?: { message?: string; detail?: string }[] } | null;
   const nested = typeof d?.error === "object" ? d.error?.message : undefined;
-  return (nested ?? d?.error_description ?? d?.message ?? `error ${status}`).slice(0, 300);
+  return (nested ?? d?.error_description ?? d?.message ?? d?.detail ?? d?.errors?.[0]?.message ?? d?.errors?.[0]?.detail ?? `error ${status}`).slice(0, 300);
 };
 
 /**
@@ -63,7 +67,7 @@ export async function call(name: string, url: string, init: RequestInit, publish
   }
   if (!res.ok) {
     if (publishes && res.status >= 500) throw new PostError(unsure, true);
-    throw new PostError(`${name}: ${errorText(data, res.status)}`);
+    throw new PostError(`${name}: ${errorText(data, res.status)}`, false, res.status);
   }
   return { data, headers: res.headers };
 }
