@@ -2,6 +2,7 @@ import "server-only";
 import { NextResponse } from "next/server";
 import type { SupabaseClient, User } from "@supabase/supabase-js";
 import type { Profile } from "@/lib/auth";
+import { aiProblem } from "@/lib/ai/errors";
 import { aiAllowance } from "@/lib/policy";
 import { createClient } from "@/lib/supabase/server";
 import { mustChangePassword } from "@/lib/temp-password";
@@ -48,6 +49,8 @@ export const passwordChangeNeeded = () =>
  */
 export function userMessage(error: unknown, fallback: string) {
   if (error instanceof UserFacingError) return error.message;
+  const refused = aiProblem(error);
+  if (refused) return refused;
   const message = error instanceof Error ? error.message : "";
   return /\b(admin|Models|Integrations|limit|too large|not found|Describe|Choose)\b/.test(message) ? message : fallback;
 }

@@ -1,6 +1,7 @@
 import "server-only";
 import { NextResponse } from "next/server";
 import { runAgent, type AgentEvent, type Message, type PendingCall } from "@/lib/agent-runner";
+import { aiProblem } from "@/lib/ai/errors";
 import { passwordChangeNeeded } from "@/lib/api-auth";
 import type { Profile } from "@/lib/auth";
 import { apiKeyFor } from "@/lib/custom-apis";
@@ -272,7 +273,7 @@ export async function handleAgentRequest(request: Request, agentId: string | nul
         } catch (error) {
           if (!request.signal.aborted) {
             console.error("Agent run failed", error);
-            emit({ type: "error", message: "The run failed. Try again, or ask an admin to check the AI settings." });
+            emit({ type: "error", message: aiProblem(error, profile.role === "admin") ?? "The run failed. Try again, or ask an admin to check the AI settings." });
           }
         } finally {
           void recordUsage(supabase, {

@@ -2,6 +2,7 @@
 
 import { forgetSalesforceData } from "@/lib/salesforce";
 import { SOCIAL_CONNECTIONS, forgetSocialAccount, isSocial, socialCallbackUrl, startState } from "@/lib/social";
+import { aiProblem } from "@/lib/ai/errors";
 import { randomBytes } from "node:crypto";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
@@ -23,6 +24,7 @@ import { mcpOAuthKeyFor, safeFetch } from "@/lib/mcp-oauth";
 import {
   MODEL_KINDS,
   PROVIDER_PRESETS,
+  listModels,
   testProviderKey,
   providerKey,
   providerSecret,
@@ -124,10 +126,14 @@ export async function updateProvider(formData: FormData) {
     if (!apiKey) return back("/models", "error", `${provider.name} has no API key yet.`);
     let outcome: { kind: "ok" | "error"; text: string };
     try {
-      await testProviderKey(provider, apiKey);
-      outcome = { kind: "ok", text: `${provider.name} is connected and the key works.` };
+      const model = (await listModels(supabase, true, "chat")).find((m) => m.provider_id === provider.id);
+      await testProviderKey(provider, apiKey, model?.model_id);
+      outcome = {
+        kind: "ok",
+        text: model ? `${provider.name} is working: ${model.label} answered.` : `${provider.name} accepted the key. Add a writing model to use it.`,
+      };
     } catch (error) {
-      outcome = { kind: "error", text: `${provider.name} did not accept the key: ${message(error, "unknown error")}` };
+      outcome = { kind: "error", text: `${provider.name}: ${aiProblem(error, true) ?? message(error, "The test failed.")}` };
     }
     return back("/models", outcome.kind, outcome.text);
   }
