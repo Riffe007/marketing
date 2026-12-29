@@ -77,7 +77,7 @@ Sign in as an admin and work down the sidebar:
    - Add a model: `claude-opus-5-5`. Use it for writing, chat, agents and plans.
    - Add a provider called OpenAI, paste its key and press **Test**.
    - Use OpenAI models for images and video. Knowledge search uses OpenAI automatically.
-3. **Integrations.**
+3. **Integrations.** The hub's own **Setup guide** (in the sidebar, for admins) walks through each of these step by step, with everything to copy and what to do if it goes wrong.
    - **Resend:** paste the API key and a From address on the verified domain, such as `hub@savivets.org`.
    - **Mailchimp:** if SAVI uses it, paste an API key. Its audiences appear under **Mailing lists**, and newsletters go out through SAVI's own Mailchimp plan.
    - **Newsletters without Mailchimp:** add SAVI's mailing address to the Resend card, then make a list under **Mailing lists** and turn on delivery reports there.
@@ -161,7 +161,7 @@ Do this while Tim is still an admin, so each step can be checked.
 
 The hub runs without code. These still need a developer:
 
-- New kinds of integration, such as direct LinkedIn, Meta or Google Ads connections. Today those channels go through webhooks.
+- New kinds of integration, such as buying ads.
 - Changes to screens, agents' built-in behavior or the database.
 
 Any developer, or Claude Code, can pick it up. The README explains the project and `docs/DEPLOYMENT.md` explains the pipeline. Changes go in through a pull request, and merging deploys them.

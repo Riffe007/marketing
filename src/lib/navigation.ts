@@ -13,6 +13,7 @@ import {
   Globe,
   Image as ImageIcon,
   Lightbulb,
+  ListChecks,
   Mails,
   Megaphone,
   MessageSquareText,
@@ -78,6 +79,7 @@ export const NAV: NavSection[] = [
   {
     title: "Workspace",
     items: [
+      { href: "/setup", label: "Setup guide", icon: ListChecks, requires: "integrations.manage", keywords: "connect help how to instructions start" },
       { href: "/knowledge", label: "Knowledge", icon: BookOpen, keywords: "documents facts" },
       { href: "/integrations", label: "Integrations", icon: Plug, requires: "integrations.request", keywords: "apps connections api" },
       { href: "/models", label: "AI models", icon: Cpu, requires: "models.manage", keywords: "keys providers" },

@@ -88,6 +88,13 @@ export default async function IntegrationsPage({ searchParams }: PageProps<"/int
           Connect the apps SAVI already uses. Once connected, an app&apos;s actions become tools you
           can give to agents.
         </p>
+        {isAdmin && (
+          <p className="mt-1 text-sm">
+            <Link className="underline" href="/setup">
+              Open the setup guide
+            </Link>
+          </p>
+        )}
       </div>
       <Notice ok={ok} error={error} />
       {isAdmin && !secretsAvailable() && (
@@ -104,7 +111,7 @@ export default async function IntegrationsPage({ searchParams }: PageProps<"/int
           const request = row && row.status !== "approved" ? row : null;
           const ownRequest = request?.requested_by === profile.id;
           return (
-            <section key={integration.id} className="card space-y-4">
+            <section key={integration.id} id={integration.id} className="card scroll-mt-24 space-y-4">
               <div className="flex items-start gap-3">
                 <LetterTile letter={integration.name[0]} color={integration.colors[0]} />
                 <div className="min-w-0 flex-1">
@@ -129,6 +136,12 @@ export default async function IntegrationsPage({ searchParams }: PageProps<"/int
 
               {integration.signIn && isAdmin && (
                 <div className="space-y-2 text-sm text-slate-700">
+                  <p>
+                    <Link className="font-medium underline" href={`/setup?open=${integration.id}#${integration.id}`}>
+                      Follow the step-by-step guide
+                    </Link>{" "}
+                    or, in short:
+                  </p>
                   <ol className="list-decimal space-y-1 pl-5">
                     {integration.signIn.steps.map((step) => (
                       <li key={step}>{step}</li>

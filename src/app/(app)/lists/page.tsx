@@ -7,7 +7,10 @@ import { TRACKING_SECRET } from "@/lib/newsletters/tracking";
 import { can } from "@/lib/policy";
 import { getSecret } from "@/lib/secrets";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { createList, refreshMailchimp, turnOnReports } from "../list-actions";
+import { bringOptOuts, createList, refreshMailchimp, turnOnReports } from "../list-actions";
+
+/** Bringing opt-outs over from a large Mailchimp account takes a while. */
+export const maxDuration = 300;
 
 export default async function ListsPage({ searchParams }: PageProps<"/lists">) {
   const { supabase, profile } = await requireProfile();
@@ -64,8 +67,16 @@ export default async function ListsPage({ searchParams }: PageProps<"/lists">) {
             <h2 className="font-semibold text-brand">Mailchimp</h2>
             {mailchimp ? (
               <form action={refreshMailchimp} className="space-y-3">
-                <p>Connected. Add and remove people in Mailchimp; the hub sends to its audiences and never copies the addresses.</p>
+                <p>Connected. Add and remove people in Mailchimp; the hub sends to its audiences without copying subscribers.</p>
                 <button className="btn-secondary">Refresh audiences</button>
+                {isAdmin && (
+                  <div className="space-y-2 border-t border-slate-200 pt-3">
+                    <p>Moving away from Mailchimp? First bring over everyone who unsubscribed, so the hub never emails them.</p>
+                    <button className="btn-secondary" formAction={bringOptOuts}>
+                      Bring over unsubscribed people
+                    </button>
+                  </div>
+                )}
               </form>
             ) : (
               <p>

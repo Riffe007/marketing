@@ -35,6 +35,28 @@ export async function syncMailchimpLists(client: SupabaseClient): Promise<number
   return lists.length;
 }
 
+/** Everyone who unsubscribed in Mailchimp, or whose address stopped working, kept off the hub's own lists. */
+export async function importMailchimpOptOuts(client: SupabaseClient): Promise<number> {
+  const key = await mailchimpKey();
+  if (!key) throw new PostError("Mailchimp is not connected.");
+  const { lists = [] } = (await api(key, "lists?count=200&fields=lists.id")) as { lists?: { id: string }[] };
+  let count = 0;
+  for (const list of lists) {
+    for (const [theirs, ours] of [["unsubscribed", "unsubscribed"], ["cleaned", "bounced"]]) {
+      for (let offset = 0; ; offset += 1000) {
+        const page = (await api(key, `lists/${list.id}/members?status=${theirs}&count=1000&offset=${offset}&fields=members.email_address`)) as { members?: { email_address: string }[] };
+        const emails = (page.members ?? []).map((m) => m.email_address);
+        if (!emails.length) break;
+        const { data, error } = await client.rpc("import_opt_outs", { emails, wanted: ours });
+        if (error) throw new Error(error.message);
+        count += Number(data ?? 0);
+        if (emails.length < 1000) break;
+      }
+    }
+  }
+  return count;
+}
+
 type Piece = { id: string; channel: string; title: string; body: string };
 type Campaign = { status?: string; emails_sent?: number };
 

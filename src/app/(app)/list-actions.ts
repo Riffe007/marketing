@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { requireProfile } from "@/lib/auth";
 import { signedUrl } from "@/lib/media";
 import { MAX_PEOPLE, readPeople } from "@/lib/newsletters/contacts";
-import { syncMailchimpLists } from "@/lib/newsletters/mailchimp";
+import { importMailchimpOptOuts, syncMailchimpLists } from "@/lib/newsletters/mailchimp";
 import { sendTestCopy } from "@/lib/newsletters/send";
 import { EVENTS, TRACKING_SECRET } from "@/lib/newsletters/tracking";
 import { hubOrigin } from "@/lib/origin";
@@ -94,6 +94,20 @@ export async function refreshMailchimp() {
     return back("/lists", "error", error instanceof Error ? error.message : "Mailchimp could not be read.");
   }
   back("/lists", "ok", `${count} Mailchimp ${count === 1 ? "audience" : "audiences"} up to date.`);
+}
+
+/** For moving from Mailchimp to lists kept in the hub: nobody who opted out there is emailed from here. */
+export async function bringOptOuts() {
+  const { supabase, user, profile } = await requireLists();
+  if (!can(profile, "integrations.manage")) back("/lists", "error", "Only an admin can do that.");
+  let count: number;
+  try {
+    count = await importMailchimpOptOuts(createAdminClient()!);
+  } catch (error) {
+    return back("/lists", "error", `Not everyone was brought over, so press it again. ${error instanceof Error ? error.message : ""}`.trim());
+  }
+  void audit(supabase, { actorId: user.id, type: "list.optouts.imported", detail: { count } });
+  back("/lists", "ok", `${count.toLocaleString("en-US")} more people from Mailchimp will never be emailed by the hub's own lists.`);
 }
 
 /** Asks Resend to report deliveries, opens, clicks and bounces to the hub, and saves the secret it signs them with. */

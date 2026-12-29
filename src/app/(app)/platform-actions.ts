@@ -280,6 +280,12 @@ export async function saveIntegration(formData: FormData) {
   } catch (error) {
     return back("/integrations", "error", message(error, "Could not save the credentials."));
   }
+  if (integration.id === "mailchimp") {
+    // Mailchimp's keys last a year, so the day a new one is pasted is kept for the reminder.
+    const { data: before } = await supabase.from("integration_connections").select("config").eq("id", "mailchimp").maybeSingle();
+    const since = (before?.config as { key_saved_at?: string } | null)?.key_saved_at;
+    plain.key_saved_at = text(formData, "api_key") || !since ? now : since;
+  }
   const { error } = await supabase.from("integration_connections").upsert({
     id: integration.id,
     config: plain,

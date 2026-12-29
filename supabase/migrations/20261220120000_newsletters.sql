@@ -333,6 +333,29 @@ begin
 end;
 $$;
 
+-- People who opted out in Mailchimp, or whose address failed there, stay off the hub's lists too.
+-- Only ever takes people off: someone already opted out here is left as they are.
+create function public.import_opt_outs(emails text[], wanted text)
+returns integer
+language plpgsql security definer set search_path = public
+as $$
+declare
+  changed integer;
+begin
+  if wanted is null or wanted not in ('unsubscribed', 'bounced') then
+    raise exception 'Unknown status.' using errcode = '22023';
+  end if;
+  insert into public.contacts as c (email, status, consent)
+  select distinct lower(trim(e)), wanted, 'Opted out in Mailchimp' from unnest(emails) e
+  where length(trim(e)) <= 254 and lower(trim(e)) ~ '^[^@\s<>",;]+@[^@\s<>",;]+\.[^@\s<>",;]+$'
+  on conflict (email) do update set status = excluded.status, status_at = now() where c.status = 'subscribed';
+  get diagnostics changed = row_count;
+  return changed;
+end;
+$$;
+revoke execute on function public.import_opt_outs(text[], text) from public, anon, authenticated;
+grant execute on function public.import_opt_outs(text[], text) to service_role;
+
 -- Newsletter totals into the results everyone sees. Numbers typed in by people are never lowered.
 create function public.refresh_newsletter_metrics()
 returns integer

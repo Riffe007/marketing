@@ -23,7 +23,7 @@ export const metaPages: IntegrationDef = {
   signIn: {
     setupUrl: "https://developers.facebook.com/apps",
     steps: [
-      "Create a Business app at developers.facebook.com and add Facebook Login plus the Pages and Instagram use cases.",
+      "Create an app at developers.facebook.com with the Pages and Instagram use cases.",
       "In Facebook Login settings, paste the return address below as a valid redirect address.",
       "Copy the App ID and App secret here and press Connect, then Sign in as an admin of the Page.",
     ],

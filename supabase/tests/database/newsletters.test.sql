@@ -3,7 +3,7 @@
 begin;
 create extension if not exists pgtap with schema extensions;
 set search_path = public, extensions;
-select plan(28);
+select plan(32);
 
 insert into public.invitations (email, role, token_hash, sent_at) values
   ('m@test.dev', 'manager', encode(sha256(convert_to('m', 'UTF8')), 'hex'), now()),
@@ -40,6 +40,7 @@ select is((select count(*)::int from public.contacts), 0, 'but not who is on the
 select is((select count(*)::int from public.mailing_list_members), 0, 'nor the memberships');
 select throws_like($$ select public.add_contacts((select id from public.mailing_lists), '[{"email":"z@x.org"}]', 'Because') $$, '%Only an approver%', 'and cannot add people');
 select throws_like($$ select public.start_newsletter(gen_random_uuid()) $$, '%permission denied%', 'or start a newsletter');
+select throws_like($$ select public.import_opt_outs(array['z@x.org'], 'unsubscribed') $$, '%permission denied%', 'or bring in opt-outs');
 select throws_like($$ insert into public.content_items (channel, title, body, list_id) select 'linkedin', 'L', 'x', id from public.mailing_lists $$, '%content_items_list_channel_check%', 'only emails and newsletters have a list');
 insert into public.content_items (id, channel, title, body, list_id, send_started_at)
   select '00000000-0000-0000-0000-0000000000e9', 'email', 'E', 'Hello', id, now() from public.mailing_lists;
@@ -68,6 +69,11 @@ update public.newsletter_batches set state = 'sent';
 update public.content_items set status = 'posted' where id = '00000000-0000-0000-0000-0000000000e9';
 select public.refresh_newsletter_metrics();
 select results_eq($$ select delivered, unsubscribes from public.content_metrics where content_item_id = '00000000-0000-0000-0000-0000000000e9' $$, $$ values (1, 1) $$, 'results are added up');
+
+insert into public.contacts (email, consent) values ('stay@x.org', 'Signed up');
+select is(public.import_opt_outs(array['Stay@x.org', 'new@x.org', 'three@x.org', 'nonsense'], 'unsubscribed'), 2, 'opting out in Mailchimp counts here too');
+select is((select status from public.contacts where email = 'stay@x.org'), 'unsubscribed', 'even for someone subscribed here');
+select is((select status from public.contacts where email = 'three@x.org'), 'bounced', 'and changes nobody already off');
 
 -- Words cannot change once it has started, and deleting the list still works.
 select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-0000000000e1","role":"authenticated"}', true);

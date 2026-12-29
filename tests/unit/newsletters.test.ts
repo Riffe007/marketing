@@ -8,7 +8,7 @@ vi.mock("@/lib/secrets", () => ({
 const { readPeople } = await import("@/lib/newsletters/contacts");
 const { renderNewsletter, splitSubject } = await import("@/lib/newsletters/render");
 const { readEvent, signedByResend } = await import("@/lib/newsletters/tracking");
-const { sendWithMailchimp, toResults } = await import("@/lib/newsletters/mailchimp");
+const { importMailchimpOptOuts, sendWithMailchimp, toResults } = await import("@/lib/newsletters/mailchimp");
 const { sendNewsletters } = await import("@/lib/newsletters/send");
 
 const fetchMock = vi.fn();
@@ -187,6 +187,15 @@ describe("sending with Mailchimp", () => {
     await expect(sendWithMailchimp(db({}).client, "abc-us21", piece, "aud", null)).resolves.toMatch(/Mailchimp/);
     upTo().mockResolvedValueOnce(reply({ status: "save" }));
     await expect(sendWithMailchimp(db({}).client, "abc-us21", piece, "aud", null)).rejects.toThrow(/could not be reached/);
+  });
+
+  it("brings over everyone who opted out, page by page", async () => {
+    const people = (n: number) => reply({ members: Array.from({ length: n }, (_, i) => ({ email_address: `p${i}@x.org` })) });
+    fetchMock.mockResolvedValueOnce(reply({ lists: [{ id: "aud" }] })).mockResolvedValueOnce(people(1000)).mockResolvedValueOnce(people(2)).mockResolvedValueOnce(people(1));
+    const rpc = vi.fn(async (_name: string, args: { emails: string[] }) => ({ data: args.emails.length, error: null }));
+    expect(await importMailchimpOptOuts({ rpc } as unknown as SupabaseClient)).toBe(1003);
+    expect(rpc.mock.calls.map(([, args]) => (args as unknown as { wanted: string }).wanted)).toEqual(["unsubscribed", "unsubscribed", "bounced"]);
+    expect(String(fetchMock.mock.calls[2][0])).toContain("offset=1000");
   });
 
   it("counts people, not repeats", () => {

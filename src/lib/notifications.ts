@@ -4,6 +4,7 @@ import { hubEmailHtml, sendHubEmail } from "@/lib/email";
 import { findInsights } from "@/lib/insights";
 import { loadCampaignBoard } from "@/lib/monitoring";
 import { hubOrigin } from "@/lib/origin";
+import { loadReminders } from "@/lib/reminders";
 import { loadBenchmarks, loadPieces } from "@/lib/report-data";
 import { reach, total } from "@/lib/reports";
 
@@ -13,6 +14,7 @@ import { reach, total } from "@/lib/reports";
  *  - approvers and admins, when a piece could not be sent after every attempt, an automation
  *    failed for good, or nothing can be sent because no publishing automation is connected;
  *  - approvers and admins, when a campaign becomes At risk (again at most weekly while it stays so);
+ *  - admins, weekly, while a sign-in or key is about to end or has ended;
  *  - approvers and admins, every Monday morning: last week's results, campaigns that need
  *    attention and what stands out.
  *
@@ -28,6 +30,7 @@ export async function sendNotifications(client: SupabaseClient, publishingBlocke
     await notifyReviewers(client);
     await notifyProblems(client, publishingBlocked);
     await notifyCampaignRisks(client);
+    await remindAdmins(client);
     await sendWeeklyDigest(client);
   } catch (error) {
     console.error("[notifications] failed", error);
@@ -139,6 +142,24 @@ async function notifyCampaignRisks(client: SupabaseClient) {
   const at = new Date(now).toISOString();
   const { error } = await client.from("notification_marks").upsert(due.map((c) => ({ kind: `campaign-risk:${c.id}`, sent_up_to: at })));
   if (error) console.error("[notifications] could not save progress", error.message);
+}
+
+/** Sign-ins and keys that end soon, so a connection never stops without warning. */
+async function remindAdmins(client: SupabaseClient) {
+  const now = Date.now();
+  const due = await loadReminders(client, now);
+  if (!due.length) return;
+  const { data: last } = await client.from("notification_marks").select("sent_up_to").eq("kind", "reminders").maybeSingle();
+  if (last && now - Date.parse(last.sent_up_to as string) < 7 * DAY) return;
+  const sent = await emailRoles(client, ["admin"], {
+    subject: "A Marketing Hub connection needs renewing",
+    heading: "Connections to renew",
+    intro: "Renewing takes a few minutes and needs no code. Until it is done, posts or newsletters may stop.",
+    lines: due.map((r) => r.text),
+    button: "Open the setup guide",
+    path: "/setup",
+  });
+  if (sent) await setMark(client, "reminders", new Date(now).toISOString());
 }
 
 /**

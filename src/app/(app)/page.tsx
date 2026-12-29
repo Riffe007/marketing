@@ -1,3 +1,5 @@
+import { loadReminders } from "@/lib/reminders";
+import { createAdminClient } from "@/lib/supabase/admin";
 import Link from "next/link";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
@@ -64,8 +66,9 @@ export default async function CommandCenter({ searchParams }: PageProps<"/">) {
   const leader = can(profile, "content.viewAll");
   const now = requestTime();
   const mineOnly = leader ? undefined : profile.id;
+  const admin = createAdminClient();
 
-  const [current, previous, benchmarks, campaigns, checks, upcoming, setup] = await Promise.all([
+  const [current, previous, benchmarks, campaigns, checks, upcoming, setup, reminders] = await Promise.all([
     loadPieces(supabase, { from: dateOnly(now - days * DAY), userId: mineOnly }),
     loadPieces(supabase, { from: dateOnly(now - 2 * days * DAY), to: dateOnly(now - (days + 1) * DAY), userId: mineOnly }),
     loadBenchmarks(supabase),
@@ -73,6 +76,7 @@ export default async function CommandCenter({ searchParams }: PageProps<"/">) {
     leader ? loadOperations(supabase, now) : Promise.resolve(null),
     loadUpcoming(supabase, now, mineOnly),
     loadSetup(supabase, profile),
+    can(profile, "integrations.manage") && admin ? loadReminders(admin, now) : [],
   ]);
 
   const cur = total(current);
@@ -123,6 +127,14 @@ export default async function CommandCenter({ searchParams }: PageProps<"/">) {
       />
 
       {setup.some((s) => !s.done) && <SetupBanner steps={setup} />}
+      {reminders.map((r) => (
+        <p key={r.id} className="rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          {r.text}{" "}
+          <Link className="underline" href={`/integrations#${r.id}`}>
+            Open its card
+          </Link>
+        </p>
+      ))}
 
       <section aria-label="Key results" className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
         <StatTile label="People reached" value={reach(cur)} trend={spark(reach)} delta={<DeltaBadge current={reach(cur)} previous={reach(prev)} period={period} />} />
@@ -513,16 +525,18 @@ async function loadUpcoming(supabase: SupabaseClient, now: number, ownerId?: str
 /** First-run steps for people who can finish the setup, until they are done. */
 async function loadSetup(supabase: SupabaseClient, profile: Profile): Promise<SetupStep[]> {
   if (!can(profile, "models.manage")) return [];
-  const [providers, models, docs, agents] = await Promise.all([
+  const [providers, models, docs, agents, { data: connected }] = await Promise.all([
     listProvidersWithStatus(supabase),
     listModels(supabase, true, "chat"),
     supabase.from("kb_documents").select("id", { count: "exact", head: true }),
     supabase.from("agents").select("id", { count: "exact", head: true }),
+    supabase.rpc("connected_integrations"),
   ]);
   const defaultProvider = providers.find((p) => p.id === models[0]?.provider_id);
   return [
     { done: Boolean(defaultProvider && defaultProvider.keySource !== "missing"), label: "Add your AI key", href: "/models" },
     { done: Boolean(docs.count), label: "Add SAVI's documents", href: "/knowledge" },
     { done: Boolean(agents.count), label: "Create your first agent", href: "/agents" },
+    { done: Boolean((connected as unknown[] | null)?.length), label: "Connect SAVI's accounts", href: "/setup" },
   ];
 }
