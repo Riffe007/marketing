@@ -4,7 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { StatusBadge } from "@/components/status-badge";
 import { streamGenerate } from "@/lib/stream-client";
-import { deleteContent, setContentStatus, updateContent } from "../../actions";
+import { deleteContent, saveToGoogleDocs, setContentStatus, updateContent } from "../../actions";
 import { sendTest } from "../../list-actions";
 
 type Item = {
@@ -33,14 +33,15 @@ function toLocalInput(iso: string | null) {
 }
 
 /** `lists` is given only for emails and newsletters. */
-type Props = { item: Item; isOwner: boolean; canApprove: boolean; lists?: ListChoice[] };
+type Props = { item: Item; isOwner: boolean; canApprove: boolean; lists?: ListChoice[]; googleDocs?: boolean };
 
-export function Editor({ item, isOwner, canApprove, lists }: Props) {
+export function Editor({ item, isOwner, canApprove, lists, googleDocs }: Props) {
   const router = useRouter();
   const [title, setTitle] = useState(item.title);
   const [body, setBody] = useState(item.body);
   const [scheduledFor, setScheduledFor] = useState(() => toLocalInput(item.scheduled_for));
   const [listId, setListId] = useState(item.list_id ?? "");
+  const [doc, setDoc] = useState<string | null>(null);
   const [instruction, setInstruction] = useState("");
   const [note, setNote] = useState("");
   const [refining, setRefining] = useState(false);
@@ -102,6 +103,15 @@ export function Editor({ item, isOwner, canApprove, lists }: Props) {
     await navigator.clipboard.writeText(body);
     setCopied(true);
     setTimeout(() => setCopied(false), 1500);
+  }
+
+  function toGoogleDocs() {
+    setNotice(null);
+    startTransition(async () => {
+      const result = await saveToGoogleDocs(item.id);
+      setDoc(result.url ?? null);
+      setNotice(result.error ? { kind: "error", text: result.error } : { kind: "ok", text: `Saved as a Google Doc. ${result.note ?? ""}`.trim() });
+    });
   }
 
   /** Sends the saved version to the person asking. */
@@ -292,6 +302,16 @@ export function Editor({ item, isOwner, canApprove, lists }: Props) {
         <button type="button" className="btn-secondary" onClick={copy}>
           {copied ? "Copied" : "Copy content"}
         </button>
+        {googleDocs && (
+          <button type="button" className="btn-secondary" onClick={toGoogleDocs} disabled={pending || refining || dirty} title={dirty ? "Save your changes first" : undefined}>
+            Save to Google Docs
+          </button>
+        )}
+        {doc && (
+          <a className="text-sm underline" href={doc} target="_blank" rel="noreferrer">
+            Open the Google Doc
+          </a>
+        )}
         {isOwner && !locked && (
           <button type="button" className="btn-danger ml-auto" onClick={remove} disabled={pending}>
             Delete

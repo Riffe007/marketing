@@ -1,4 +1,5 @@
 import "server-only";
+import { googleAccount, sendWithGmail } from "@/lib/google";
 import { getJsonSecret } from "@/lib/secrets";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -7,7 +8,7 @@ type SendResult = { sent: true } | { sent: false; reason: string };
 
 /**
  * Sends one of the hub's own emails (invitations, password resets) through the
- * Resend account connected under Integrations. Never throws: the caller decides
+ * Resend or Gmail account connected under Integrations. Never throws: the caller decides
  * what to tell the person when it could not be sent.
  */
 export async function sendHubEmail(email: HubEmail): Promise<SendResult> {
@@ -19,7 +20,13 @@ export async function sendHubEmail(email: HubEmail): Promise<SendResult> {
   ]);
   const from = (connection?.config as Record<string, string> | undefined)?.from;
   if (!connection || !from || !secrets.api_key) {
-    return { sent: false, reason: "email is not connected yet (an admin can connect Resend under Integrations)" };
+    if (!(await googleAccount())) return { sent: false, reason: "email is not connected yet (an admin can connect Gmail or Resend under Integrations)" };
+    try {
+      await sendWithGmail({ ...email, to: [email.to] });
+      return { sent: true };
+    } catch (error) {
+      return { sent: false, reason: error instanceof Error ? error.message : "Gmail could not send it" };
+    }
   }
   try {
     const res = await fetch("https://api.resend.com/emails", {

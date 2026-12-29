@@ -6,6 +6,7 @@ import { Notice } from "@/components/notice";
 import { ResultsForm } from "@/components/results-form";
 import { StatusBadge } from "@/components/status-badge";
 import { signedUrl } from "@/lib/media";
+import { googleAccount } from "@/lib/google";
 import { renderNewsletter } from "@/lib/newsletters/render";
 import { can } from "@/lib/policy";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -98,6 +99,7 @@ export default async function ContentPage({ params, searchParams }: PageProps<"/
         item={item}
         isOwner={isOwner}
         canApprove={mayApprove}
+        googleDocs={Boolean(await googleAccount())}
         lists={isEmail ? (lists ?? []).map((l) => ({ ...l, people: people.get(l.id) ?? 0 })) : undefined}
       />
       {sent && sent.recipients > 0 && (

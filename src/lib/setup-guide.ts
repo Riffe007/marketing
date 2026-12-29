@@ -135,6 +135,26 @@ export function setupGuides(returnAddress: string): Guide[] {
       trouble: ["Posts stop going out: check the credit in X's console first."],
     },
     {
+      id: "google",
+      title: "Gmail and Google Docs",
+      why: "Sends invitations, password resets and alerts from SAVI's Gmail, saves pieces as Google Docs, and adds Docs to Knowledge. The hub cannot read anyone's email.",
+      ready: ["The Google account SAVI wants to send from, such as marketing@. Everyone will see its address, so avoid a personal one."],
+      steps: [
+        { text: "Sign in to Google Cloud as that account and create a project called Marketing Hub.", link: { label: "Create a project", href: "https://console.cloud.google.com/projectcreate" } },
+        { text: "Open the Gmail API page and press Enable.", link: { label: "Open Gmail API", href: "https://console.cloud.google.com/apis/library/gmail.googleapis.com" } },
+        { text: "Open the Google Drive API page and press Enable.", link: { label: "Open Drive API", href: "https://console.cloud.google.com/apis/library/drive.googleapis.com" } },
+        { text: "Open Google Auth platform and press Get started. Name it SAVI Marketing Hub. For the audience, choose Internal if it is offered, otherwise Personal. Do not choose External: Google would end the sign-in every 7 days.", link: { label: "Open Google Auth platform", href: "https://console.cloud.google.com/auth/overview" } },
+        { text: "Open Clients, press Create Client and choose Web application. Under Authorized redirect URIs press Add URI, paste this, and press Create.", link: { label: "Open Clients", href: "https://console.cloud.google.com/auth/clients" }, copy: paste },
+        { text: "Copy the Client ID and Client secret onto the Google card in the hub and press Connect.", link: card("google", "Open the Google card") },
+        { text: "Press Sign in, choose the same Google account, and tick every box." },
+      ],
+      trouble: [
+        "\"redirect_uri_mismatch\": the return address was not saved exactly. Copy it again from here.",
+        "\"Access blocked\": sign in with the account that made the project, or ask SAVI's Google administrator to allow the app.",
+        "Newsletters do not go through Gmail, which limits how many emails an account may send. Use Mailchimp or Resend for those.",
+      ],
+    },
+    {
       id: "mailchimp",
       title: "Newsletters with Mailchimp",
       why: "Use this if SAVI has Mailchimp. People and unsubscribes stay there. Otherwise skip it and use Email (Resend).",
@@ -151,7 +171,7 @@ export function setupGuides(returnAddress: string): Guide[] {
     {
       id: "resend",
       title: "Email (Resend)",
-      why: "Sends invitations, password resets and alerts, and newsletters to lists kept in the hub.",
+      why: "Sends newsletters to lists kept in the hub. It also sends invitations and alerts, but Gmail can do that without a domain.",
       ready: ["SAVI's own web domain, and whoever looks after it (to add a few records)."],
       steps: [
         { text: "In Resend, add SAVI's domain. It shows a few records; send them to whoever looks after the domain and wait until Resend says Verified.", link: { label: "Open Resend's domains page", href: "https://resend.com/domains" } },

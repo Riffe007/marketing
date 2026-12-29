@@ -6,6 +6,7 @@ import { redirect } from "next/navigation";
 import { after } from "next/server";
 import { requireProfile } from "@/lib/auth";
 import { CHANNEL_IDS } from "@/lib/channels";
+import { createDoc, readDoc } from "@/lib/google";
 import { chunkText, embed } from "@/lib/kb";
 import { processGraphBacklog, pruneOrphans } from "@/lib/knowledge/extract";
 import { MEDIA_BUCKET } from "@/lib/media";
@@ -285,6 +286,49 @@ export async function importWebPages(formData: FormData) {
     fail(`Imported ${done.length} of ${addresses.length}. Not imported: ${failed.join("; ")}`);
   }
   redirect("/knowledge?added=1");
+}
+
+/** Copies Google Docs into Knowledge. Adding one again replaces the earlier copy. */
+export async function importGoogleDocs(formData: FormData) {
+  const { supabase, profile, user } = await requireProfile();
+  const fail = (message: string) => redirect(`/knowledge?error=${encodeURIComponent(message)}`);
+  if (!can(profile, "knowledge.manage")) fail("Only admins can add to the knowledge base.");
+  const links = [...new Set(String(formData.get("links") ?? "").split(/\s+/).filter(Boolean))];
+  if (!links.length) fail("Paste the address of a Google Doc.");
+  if (links.length > 10) fail("Add up to 10 Google Docs at a time.");
+
+  const failed: string[] = [];
+  for (const link of links) {
+    try {
+      const doc = await readDoc(link);
+      if (doc.text.length < 40) throw new Error("it has almost no text");
+      const title = `${doc.title} (Google Doc)`.slice(0, 200);
+      await supabase.from("kb_documents").delete().eq("title", title);
+      const problem = await storeDocument(supabase, title, `Source: ${link}\nImported: ${new Date().toISOString().slice(0, 10)}\n\n${doc.text}`);
+      if (problem) throw new Error(problem);
+    } catch (error) {
+      failed.push(`${link.slice(0, 80)} (${error instanceof Error ? error.message : "could not be read"})`);
+    }
+  }
+  void audit(supabase, { actorId: user.id, type: "knowledge.imported", detail: { from: "Google Docs", done: links.length - failed.length, failed } });
+  updateGraphLater({ read: failed.length < links.length, prune: true });
+  revalidatePath("/knowledge");
+  if (failed.length) fail(`Added ${links.length - failed.length} of ${links.length}. Not added: ${failed.join("; ")}`);
+  redirect("/knowledge?added=1");
+}
+
+/** Saves a piece as a new Google Doc that the person asking can edit. */
+export async function saveToGoogleDocs(id: string): Promise<{ error?: string; url?: string; note?: string }> {
+  const { supabase, user } = await requireProfile();
+  const { data: piece } = await supabase.from("content_items").select("title, body").eq("id", id).maybeSingle();
+  if (!piece || !user.email) return { error: "That piece could not be read." };
+  try {
+    const { url, shared } = await createDoc(piece.title, piece.body, user.email);
+    void audit(supabase, { actorId: user.id, type: "content.saved_to_docs", detail: { id } });
+    return { url, note: shared ? undefined : `${user.email} has no Google account, so ask whoever looks after SAVI's Google account to share it with you.` };
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : "The Google Doc could not be made." };
+  }
 }
 
 export async function deleteKnowledge(formData: FormData) {

@@ -317,8 +317,8 @@ export async function loadOperations(supabase: SupabaseClient, now: number): Pro
   });
 
   checks.push(
-    connected.has("resend")
-      ? { name: "Email", state: "good", detail: "Resend connected: invitations and alerts are sent" }
+    connected.has("resend") || connected.has("google")
+      ? { name: "Email", state: "good", detail: `${connected.has("resend") ? "Resend" : "Gmail"} connected: invitations and alerts are sent` }
       : { name: "Email", state: "off", detail: "Not connected: no alerts or invitation emails", href: "/integrations" },
   );
   return checks;
