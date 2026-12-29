@@ -77,6 +77,7 @@ Sign in as an admin and work down the sidebar:
    - **Anthropic (Claude)** writes, chats and plans. Press **Make default** beside a Claude model to use it.
    - **Google** makes videos. It needs billing turned on in Google AI Studio. The Video screen appears once it is connected.
 3. **Integrations.** The hub's own **Setup guide** (in the sidebar, for admins) walks through each of these step by step, with everything to copy and what to do if it goes wrong.
+   - **Gmail and Google Docs:** follow the Setup guide, signed in as the Google account SAVI sends from. Gmail then sends invitations, resets and alerts, so these do not need Resend or a domain. Newsletters still go through Mailchimp or Resend.
    - **Resend:** paste the API key and a From address on the verified domain, such as `hub@savivets.org`.
    - **Mailchimp:** if SAVI uses it, paste an API key. Its audiences appear under **Mailing lists**, and newsletters go out through SAVI's own Mailchimp plan.
    - **Newsletters without Mailchimp:** add SAVI's mailing address to the Resend card, then make a list under **Mailing lists** and turn on delivery reports there.
