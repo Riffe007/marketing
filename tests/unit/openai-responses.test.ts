@@ -2,8 +2,6 @@ import { describe, expect, it } from "vitest";
 import { runAgent, type AgentEvent } from "@/lib/agent-runner";
 import { DECLINED_NOTICE, OpenAIChat, OpenAIResponsesChat, toResponseItems } from "@/lib/ai/chat";
 import { chatClientFor, type ProviderRow } from "@/lib/models";
-import { VIDEO_ENABLED } from "@/lib/media";
-import { NAV } from "@/lib/navigation";
 
 type Event = Record<string, unknown>;
 
@@ -114,7 +112,3 @@ describe("OpenAI through the Responses API", () => {
   });
 });
 
-it("video is out of the menu while it is off", () => {
-  expect(VIDEO_ENABLED).toBe(false);
-  expect(NAV.flatMap((s) => s.items).map((i) => i.href)).not.toContain("/video");
-});

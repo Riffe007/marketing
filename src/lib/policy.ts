@@ -266,7 +266,7 @@ async function writeAudit(supabase: SupabaseClient, event: AuditEvent) {
  * server is told to keep running until each write finishes; otherwise Vercel may stop the
  * function as soon as the reply is sent and the record is lost.
  */
-function keepAlive(write: Promise<void>): Promise<void> {
+export function keepAlive(write: Promise<void>): Promise<void> {
   try {
     after(() => write);
   } catch {

@@ -2,6 +2,7 @@ import { AppShell } from "@/components/shell/app-shell";
 import { requireProfile } from "@/lib/auth";
 import { NAV } from "@/lib/navigation";
 import { ROLE_LABELS, can } from "@/lib/policy";
+import { videoReady } from "@/lib/videos";
 import { signOut } from "../login/actions";
 
 export default async function AppLayout({ children }: LayoutProps<"/">) {
@@ -44,8 +45,9 @@ export default async function AppLayout({ children }: LayoutProps<"/">) {
   const approvals = (a ?? 0) + (b ?? 0) + (c ?? 0) + (d ?? 0) + (e ?? 0);
 
   const { data: agents } = await supabase.from("agents").select("id, name, emoji, color").order("created_at").limit(12);
+  const video = await videoReady(supabase);
   const allowed = NAV.flatMap((section) => section.items)
-    .filter((item) => !item.requires || can(profile, item.requires))
+    .filter((item) => (!item.requires || can(profile, item.requires)) && (item.href !== "/video" || video))
     .map((item) => item.href);
 
   return (

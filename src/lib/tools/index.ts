@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { apiKeyFor, loadCustomApis, toolFromAction, type CustomApi } from "@/lib/custom-apis";
 import { INTEGRATIONS } from "@/lib/integrations";
-import { VIDEO_ENABLED } from "@/lib/media";
+import { videoReady } from "@/lib/videos";
 import { loadMcpServers, loadMcpTools, mcpKeyFor } from "@/lib/mcp";
 import { BUILTIN_TOOLS } from "./builtin";
 import type { ToolDef } from "./types";
@@ -20,10 +20,11 @@ export type Toolbox = { tools: RegisteredTool[]; groups: ToolGroup[]; apis: Cust
  * and the tools of every app connected over MCP.
  */
 export async function loadToolbox(supabase: SupabaseClient): Promise<Toolbox> {
-  const [{ data: connected }, apis, mcp] = await Promise.all([
+  const [{ data: connected }, apis, mcp, video] = await Promise.all([
     supabase.rpc("connected_integrations"),
     loadCustomApis(supabase),
     loadMcpServers(supabase).then(loadMcpTools),
+    videoReady(supabase),
   ]);
   const connectedIds = (connected as string[] | null) ?? [];
 
@@ -35,7 +36,7 @@ export async function loadToolbox(supabase: SupabaseClient): Promise<Toolbox> {
   ];
 
   const tools: RegisteredTool[] = [
-    ...BUILTIN_TOOLS.filter((tool) => VIDEO_ENABLED || tool.name !== "create_video").map((tool) => ({ ...tool, groupId: null })),
+    ...BUILTIN_TOOLS.filter((tool) => video || tool.name !== "create_video").map((tool) => ({ ...tool, groupId: null })),
     ...INTEGRATIONS.flatMap((i) => i.tools.map((tool) => ({ ...tool, groupId: i.id }))),
     ...apis.flatMap((api) =>
       api.custom_api_actions.map((action) => ({

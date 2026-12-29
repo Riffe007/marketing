@@ -33,9 +33,37 @@ export function setupGuides(returnAddress: string): Guide[] {
       ready: ["An OpenAI account in SAVI's name, with a payment card and a monthly budget."],
       steps: [
         { text: "On OpenAI's website, create a new secret key and copy it. OpenAI shows it only once.", link: { label: "Open OpenAI's keys page", href: "https://platform.openai.com/api-keys" } },
-        { text: "In AI models, paste it over the old key, save, and press Test.", link: { label: "Open AI models", href: "/models" } },
+        { text: "In AI models, paste it in the OpenAI box and press Save key. The hub checks it straight away.", link: { label: "Open AI models", href: "/models" } },
       ],
       trouble: ["The AI stops with \"key has expired\": create a new key the same way and paste it over the old one. Nothing else changes."],
+    },
+    {
+      id: "claude",
+      title: "Claude (optional)",
+      why: "Another AI for writing, chat and plans. It works alongside OpenAI, which is still needed for images and Knowledge search.",
+      ready: ["An Anthropic account in SAVI's name with credit added. A Claude.ai subscription is separate."],
+      steps: [
+        { text: "On Claude's website, create an API key and copy it. It is shown only once.", link: { label: "Open Claude's keys page", href: "https://platform.claude.com/settings/keys" } },
+        { text: "In AI models, choose Anthropic (Claude) under Add an AI company, paste the key and press Add and check. The hub adds the right models.", link: { label: "Open AI models", href: "/models" } },
+        { text: "To have Claude do the hub's writing, press Make default beside it. Press it beside another model to switch back." },
+      ],
+      trouble: ["Claude says there is no credit: add some under Billing on Claude's website. The key does not need to change."],
+    },
+    {
+      id: "video",
+      title: "Video (optional)",
+      why: "Makes short clips with sound, from a description or a picture. Google makes them, because Claude and OpenAI do not offer video. The hub's writing AI can write the scene.",
+      ready: ["A Google account for SAVI with a payment card. Google charges for each second of video."],
+      steps: [
+        { text: "In Google AI Studio, press Create API key and copy it.", link: { label: "Open Google's keys page", href: "https://aistudio.google.com/apikey" } },
+        { text: "Turn on billing for that key in Google AI Studio, and set a budget. Google has no free videos." },
+        { text: "In AI models, choose Google under Add an AI company, paste the key and press Add and check.", link: { label: "Open AI models", href: "/models" } },
+        { text: "Video now appears in the menu. Make one short clip to check.", link: { label: "Open Video", href: "/video" } },
+      ],
+      trouble: [
+        "A video fails and mentions billing: check that billing is on for the same Google project as the key.",
+        "Google refuses a description: take out real people, children and anything violent, then try again.",
+      ],
     },
     {
       id: "knowledge",

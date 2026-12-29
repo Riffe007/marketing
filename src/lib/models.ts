@@ -123,6 +123,18 @@ export async function testProviderKey(provider: ProviderRow, apiKey: string, mod
   }
 }
 
+/** Every model this key can use, as the company lists them. */
+export async function providerModels(provider: ProviderRow, apiKey: string): Promise<{ id: string; name: string }[]> {
+  const models: { id: string; name: string }[] = [];
+  if (isClaude(provider)) {
+    for await (const m of claudeClientFor(apiKey).models.list()) models.push({ id: m.id, name: m.display_name });
+    return models;
+  }
+  // Google puts "models/" before each ID.
+  for await (const m of clientFor(provider, apiKey).models.list()) models.push({ id: m.id.replace(/^models\//, ""), name: m.id.replace(/^models\//, "") });
+  return models.sort((a, b) => a.name.localeCompare(b.name));
+}
+
 export type ResolvedModel = { client: OpenAI; model: string; label: string };
 export type ResolvedChat = { id: string; chat: ChatClient; model: string; label: string };
 
@@ -147,7 +159,7 @@ export async function resolveChat(supabase: SupabaseClient, id?: string | null):
   return { id: row.id, chat: chatClientFor(row.llm_providers, apiKey), model: row.model_id, label: row.label };
 }
 
-async function pickModel(supabase: SupabaseClient, id: string | null | undefined, kind: ModelKind) {
+export async function pickModel(supabase: SupabaseClient, id: string | null | undefined, kind: ModelKind) {
   const models = await listModels(supabase, true, kind);
   const row = (id && models.find((m) => m.id === id)) || models[0];
   if (!row) {

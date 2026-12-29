@@ -8,6 +8,7 @@ import { loadReminders } from "@/lib/reminders";
 import { setupGuides } from "@/lib/setup-guide";
 import { expired, isSocial, socialAccount, socialCallbackUrl } from "@/lib/social";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { videoReady } from "@/lib/videos";
 
 const requestTime = () => Date.now();
 
@@ -18,12 +19,13 @@ export default async function SetupPage({ searchParams }: PageProps<"/setup">) {
   const { supabase, profile } = await requireProfile();
   if (!can(profile, "integrations.manage")) redirect("/");
   const admin = createAdminClient();
-  const [{ data: connectedIds }, providers, models, docs, admins, reminders] = await Promise.all([
+  const [{ data: connectedIds }, providers, models, docs, admins, video, reminders] = await Promise.all([
     supabase.rpc("connected_integrations"),
     listProvidersWithStatus(supabase),
     listModels(supabase, true, "chat"),
     supabase.from("kb_documents").select("id", { count: "exact", head: true }),
     supabase.from("profiles").select("id", { count: "exact", head: true }).eq("role", "admin").eq("active", true),
+    videoReady(supabase),
     admin ? loadReminders(admin, requestTime()) : [],
   ]);
   const connected = new Set(((connectedIds ?? []) as (string | { id: string })[]).map((c) => (typeof c === "string" ? c : c.id)));
@@ -31,6 +33,11 @@ export default async function SetupPage({ searchParams }: PageProps<"/setup">) {
 
   const stateOf = async (id: string): Promise<State> => {
     if (id === "ai") return provider && provider.keySource !== "missing" ? { label: "Key saved", done: true } : { label: "To do" };
+    if (id === "claude" || id === "video") {
+      const preset = id === "claude" ? "anthropic" : "google";
+      const ready = providers.some((p) => p.preset === preset && p.keySource !== "missing") && (id === "claude" || video);
+      return ready ? { label: "Connected", done: true } : { label: "Optional" };
+    }
     if (id === "knowledge") return docs.count ? { label: `${docs.count} added`, done: true } : { label: "To do" };
     if (id === "admins") return (admins.count ?? 0) > 1 ? { label: `${admins.count} admins`, done: true } : { label: "To do" };
     if (!connected.has(id)) return { label: "To do" };

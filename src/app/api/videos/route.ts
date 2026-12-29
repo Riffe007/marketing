@@ -1,28 +1,27 @@
 import { NextResponse } from "next/server";
-import { VIDEO_ENABLED, VIDEO_SECONDS, VIDEO_SIZES, referenceImage } from "@/lib/media";
+import { VIDEO_SECONDS, VIDEO_SIZES, referenceImage } from "@/lib/media";
 import { reviewOutgoingText } from "@/lib/policy";
 import { requireApiUser, userMessage } from "@/lib/api-auth";
 import { startVideo } from "@/lib/videos";
 
-export const maxDuration = 120;
+export const maxDuration = 300;
 
 /**
  * Starts a video from a description, optionally using an image as the opening
- * frame. Videos take minutes, so this only starts the job; the page then asks
+ * frame. It answers at once and makes the video afterwards; the page asks
  * /api/videos/[id] until it is finished.
  */
 export async function POST(request: Request) {
   const auth = await requireApiUser("media");
   if (auth.error) return auth.error;
   const { supabase, user, profile } = auth;
-  if (!VIDEO_ENABLED) return NextResponse.json({ error: "Video is not available yet." }, { status: 404 });
 
   try {
     const form = await request.formData();
     const prompt = String(form.get("prompt") ?? "").trim().slice(0, 4000);
     if (!prompt) return NextResponse.json({ error: "Describe the video you want." }, { status: 400 });
     const size = VIDEO_SIZES.find((s) => s.id === form.get("size"))?.id ?? "1280x720";
-    const seconds = VIDEO_SECONDS.find((s) => s === form.get("seconds")) ?? "4";
+    const seconds = VIDEO_SECONDS.find((s) => s === form.get("seconds")) ?? "8";
     const reference = referenceImage(form);
 
     const review = reviewOutgoingText(prompt, { id: user.id, role: profile.role });

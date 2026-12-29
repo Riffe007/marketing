@@ -72,11 +72,10 @@ Section 7 moves GitHub, Vercel and Supabase over as well.
 Sign in as an admin and work down the sidebar:
 
 1. **People.** Invite the SAVI admin. Use the "Invite an admin from SAVI" link on Settings, which opens the invite form with Admin already chosen. Until email is connected, use **Create an account**, which makes a temporary password to pass on (they choose their own at first sign-in), or **Copy link**. Once they join, Settings stops warning about having fewer than two admins.
-2. **AI models.**
-   - Add a provider called Anthropic, paste the Claude key and press **Test**.
-   - Add a model: `claude-opus-5-5`. Use it for writing, chat, agents and plans.
-   - Add a provider called OpenAI, paste its key and press **Test**.
-   - Use OpenAI models for images and video. Knowledge search uses OpenAI automatically.
+2. **AI models.** Under "Add an AI company", choose one, paste its key and press **Add and check**. The hub tests the key and adds the right models.
+   - **OpenAI** writes, makes images and searches Knowledge, so SAVI always needs it.
+   - **Anthropic (Claude)** writes, chats and plans. Press **Make default** beside a Claude model to use it.
+   - **Google** makes videos. It needs billing turned on in Google AI Studio. The Video screen appears once it is connected.
 3. **Integrations.** The hub's own **Setup guide** (in the sidebar, for admins) walks through each of these step by step, with everything to copy and what to do if it goes wrong.
    - **Resend:** paste the API key and a From address on the verified domain, such as `hub@savivets.org`.
    - **Mailchimp:** if SAVI uses it, paste an API key. Its audiences appear under **Mailing lists**, and newsletters go out through SAVI's own Mailchimp plan.
