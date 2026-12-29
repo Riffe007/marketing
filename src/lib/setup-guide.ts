@@ -24,7 +24,7 @@ const names = (list: string[]) => list.map((value) => ({ label: value, value }))
 
 export function setupGuides(returnAddress: string): Guide[] {
   const paste = [{ label: "Return address", value: returnAddress }];
-  const card = (id: string, label: string) => ({ label, href: `/integrations#${id}` });
+  const card = (id: string, label: string) => ({ label, href: `/integrations?open=${id}#${id}` });
   return [
     {
       id: "ai",

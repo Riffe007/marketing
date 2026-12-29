@@ -2,7 +2,7 @@
 
 A marketing operations platform for SAVI: plan campaigns, create and approve content, publish, and measure what worked. A sidebar groups the screens (Overview, Measure, Create, Automate, Workspace); Ctrl K (⌘K) jumps to any screen, agent or action.
 
-- **Command center** (home): results for the last 7, 30 or 90 days with changes against the period before, a trend chart, every running campaign's health, pipeline, timeline and progress to target, what is coming up, rule-based insights, and (for approvers) the hub's own health: scheduler, publishing, approvals, automations and email. Advisors see their own work.
+- **Home**: shortcuts to common jobs, then results for the last 7, 30 or 90 days with changes against the period before, a trend chart, every running campaign's health, pipeline, timeline and progress to target, what is coming up, rule-based insights, and (for approvers) the hub's own health: scheduler, publishing, approvals, automations and email. Advisors see their own work.
 - **Campaigns**: a goal, audience, dates, channels, and an optional target (people reached, engagements, clicks or sign-ups) and budget; the AI plans the schedule and drafts every piece. Each campaign is marked On track, Needs attention or At risk, with the reasons and the next step.
 - **Insights**: what stands out in the results (wins, risks and blind spots, worked out by fixed rules), plus an AI analysis for a period or a campaign. Every analysis is saved for the team.
 - **Approvals**: the inbox where an approver signs off on everything before it goes public.

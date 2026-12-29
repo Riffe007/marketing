@@ -1,3 +1,4 @@
+import { SecretInput } from "@/components/secret-input";
 import { Notice } from "@/components/notice";
 import { requireProfile } from "@/lib/auth";
 import { MODEL_KINDS, listModels, listProvidersWithStatus } from "@/lib/models";
@@ -67,12 +68,10 @@ export default async function ModelsPage({ searchParams }: PageProps<"/models">)
                     {isAdmin && (
                       <form action={updateProvider} className="flex flex-wrap items-center gap-2">
                         <input type="hidden" name="id" value={provider.id} />
-                        <input
+                        <SecretInput
                           name="api_key"
-                          type="password"
-                          autoComplete="off"
                           aria-label={`API key for ${names.get(provider.id)}`}
-                          className="input max-w-xs font-mono"
+                          className="max-w-xs font-mono"
                           placeholder={provider.keySource === "hub" ? "Paste a new key to replace it" : "Paste the API key"}
                         />
                         <button className="btn" name="intent" value="save-key">

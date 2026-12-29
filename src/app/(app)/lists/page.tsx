@@ -34,7 +34,7 @@ export default async function ListsPage({ searchParams }: PageProps<"/lists">) {
       <div>
         <h1 className="text-2xl font-semibold text-brand">Mailing lists</h1>
         <p className="mt-1 max-w-2xl text-sm text-slate-600">
-          Who SAVI&apos;s newsletters go to. Write an email or newsletter in Content studio, open it in the Library and choose a list. It goes out at its time, once approved.
+          Who SAVI&apos;s newsletters go to. Write an email or newsletter under Write, open it in the Library and choose a list. It goes out at its time, once approved.
         </p>
       </div>
       <Notice ok={ok} error={loadError?.message ?? error} />

@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import {
   Bell,
+  ChevronDown,
   ChevronsLeft,
   ChevronsRight,
   LogOut,
@@ -30,6 +31,7 @@ export type ShellProps = {
 };
 
 const COLLAPSED_KEY = "hub.sidebar.collapsed";
+const MORE_KEY = "hub.sidebar.more";
 
 /**
  * The hub's frame: a sidebar of screens grouped by job, a top bar with the screen's
@@ -39,6 +41,7 @@ const COLLAPSED_KEY = "hub.sidebar.collapsed";
 export function AppShell({ allowed, approvals, person, agents, signOut, children }: ShellProps) {
   const pathname = usePathname();
   const [collapsed, setCollapsed] = useState(false);
+  const [more, setMore] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -47,6 +50,7 @@ export function AppShell({ allowed, approvals, person, agents, signOut, children
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- read once from storage after the first paint
     setCollapsed(localStorage.getItem(COLLAPSED_KEY) === "1");
+    setMore(localStorage.getItem(MORE_KEY) === "1");
   }, []);
   const toggle = () => {
     setCollapsed((c) => {
@@ -88,7 +92,7 @@ export function AppShell({ allowed, approvals, person, agents, signOut, children
   const sidebar = (compact: boolean) => (
     <div className="flex h-full flex-col">
       <div className={`flex h-14 shrink-0 items-center gap-2.5 border-b border-line ${compact ? "justify-center px-2" : "px-4"}`}>
-        <Link href="/" className="flex min-w-0 items-center gap-2.5" aria-label="SAVI Marketing Hub, command center">
+        <Link href="/" className="flex min-w-0 items-center gap-2.5" aria-label="SAVI Marketing Hub, home">
           <span className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-gradient-to-br from-[#1f7fd1] to-[#04235c] font-display text-sm font-bold text-white ring-1 ring-white/15">
             S
           </span>
@@ -102,11 +106,30 @@ export function AppShell({ allowed, approvals, person, agents, signOut, children
       </div>
 
       <nav aria-label="Screens" className="min-h-0 flex-1 overflow-y-auto px-2 py-3">
-        {sections.map((section) => (
+        {sections.map((section) => {
+          // The section holding the current screen is always open, so people can see where they are.
+          const here = section.items.some((item) => isActive(item.href, pathname));
+          const shown = compact || !section.folded || more || here;
+          return (
           <div key={section.title} className="mb-4">
-            {!compact && <p className="eyebrow mb-1.5 px-2.5">{section.title}</p>}
+            {!compact && !section.folded && <p className="eyebrow mb-1.5 px-2.5">{section.title}</p>}
+            {!compact && section.folded && (
+              <button
+                type="button"
+                className="eyebrow mb-1.5 flex w-full items-center justify-between px-2.5 py-1 hover:text-white"
+                aria-expanded={shown}
+                disabled={here}
+                onClick={() => {
+                  localStorage.setItem(MORE_KEY, more ? "0" : "1");
+                  setMore(!more);
+                }}
+              >
+                {section.title}
+                {!here && <ChevronDown className={`size-3.5 transition-transform ${shown ? "rotate-180" : ""}`} aria-hidden />}
+              </button>
+            )}
             {compact && <div className="mx-2 mb-2 border-t border-line first:hidden" />}
-            <ul className="space-y-0.5">
+            {shown && <ul className="space-y-0.5">
               {section.items.map((item) => {
                 const active = isActive(item.href, pathname);
                 const Icon = item.icon;
@@ -142,9 +165,10 @@ export function AppShell({ allowed, approvals, person, agents, signOut, children
                   </li>
                 );
               })}
-            </ul>
+            </ul>}
           </div>
-        ))}
+          );
+        })}
 
         {!compact && agents.length > 0 && (
           <div className="mb-4">

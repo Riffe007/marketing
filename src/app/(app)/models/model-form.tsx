@@ -1,5 +1,6 @@
 "use client";
 
+import { SecretInput } from "@/components/secret-input";
 import { useEffect, useState } from "react";
 import { PROVIDER_PRESETS, canMake } from "@/lib/provider-presets";
 import { addModel, addProvider, availableModels } from "../platform-actions";
@@ -50,7 +51,7 @@ export function ProviderForm({ existing }: { existing: string[] }) {
         <label className="label" htmlFor="api_key">
           API key
         </label>
-        <input id="api_key" name="api_key" type="password" autoComplete="off" className="input font-mono" required />
+        <SecretInput id="api_key" name="api_key" className="font-mono" required />
         <p className="hint">
           {preset.keyUrl && (
             <>

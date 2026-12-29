@@ -302,6 +302,9 @@ async function mergedConfig(formData: FormData) {
     if (value) (field.secret ? secret : plain)[field.key] = value;
   }
 
+  // A browser that fills in the person's own sign-in puts their email here.
+  const mixedUp = integration.fields.find((f) => /_id$/.test(f.key) && plain[f.key]?.includes("@"));
+  if (mixedUp) return back("/integrations", "error", `${integration.name}: that is an email address, not the ${mixedUp.label}. Clear both boxes and paste the values again.`);
   const problem = integration.validate?.({ ...plain, ...secret });
   if (problem) return back("/integrations", "error", `${integration.name}: ${problem}`);
 

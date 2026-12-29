@@ -60,7 +60,7 @@ export default async function SetupPage({ searchParams }: PageProps<"/setup">) {
       {reminders.map((r) => (
         <p key={r.id} className="rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
           {r.text}{" "}
-          <Link className="underline" href={`/integrations#${r.id}`}>
+          <Link className="underline" href={`/integrations?open=${r.id}#${r.id}`}>
             Open its card
           </Link>
         </p>

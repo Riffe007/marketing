@@ -102,14 +102,14 @@ Tick each before telling staff it is ready:
 - [ ] `/api/health` shows `"ok":true`.
 - [ ] An invitation email arrives, the link opens the hub, and sign-up works.
 - [ ] Password reset sends an email and the link works.
-- [ ] Content studio: write a draft, and ask Assistant a question. Claude answers both.
+- [ ] Write: write a draft, and ask Assistant a question. Claude answers both.
 - [ ] Campaigns: create a campaign and generate a plan. Channels and dates fill in.
 - [ ] Agents: run an agent that uses the knowledge base. It finds the answer and cites it.
 - [ ] Knowledge: one uploaded document shows as read in the Graph tab, and search finds it.
 - [ ] Images: generate one image.
 - [ ] Approvals: submit a piece. A manager approves it and it schedules.
 - [ ] Settings → Scheduler: the latest call shows status 200 within ten minutes.
-- [ ] Command center and Insights show the test campaign, and nothing else.
+- [ ] Home and Insights show the test campaign, and nothing else.
 
 Afterwards, delete the test campaign and content.
 
@@ -122,7 +122,7 @@ Afterwards, delete the test campaign and content.
 | Connect a new tool, approve a requested integration | Integrations |
 | See that scheduled posts and automations are running | Settings → Scheduler (latest call and status). **Run now** forces a run. |
 | See what happened and who did it | Activity |
-| Campaign results and AI-written insights | Command center, Analytics, Insights |
+| Campaign results and AI-written insights | Home, Analytics, Insights |
 | Change sign-up domains or AI limits | Settings |
 
 Keys and settings live in the database, encrypted where secret, so they survive every update. Nobody needs to touch Vercel, Supabase or GitHub for these.

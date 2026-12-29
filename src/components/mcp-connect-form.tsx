@@ -1,5 +1,6 @@
 "use client";
 
+import { SecretInput } from "@/components/secret-input";
 import { useState } from "react";
 import { addMcpServer } from "@/app/(app)/platform-actions";
 import { MCP_CATALOG, type CatalogApp } from "@/lib/mcp-catalog";
@@ -119,7 +120,7 @@ export function McpConnectForm({ isAdmin, callbackUrl }: { isAdmin: boolean; cal
               <label className="label" htmlFor="mcp-key">
                 Key or token
               </label>
-              <input id="mcp-key" name="key" type="password" autoComplete="off" className="input font-mono" />
+              <SecretInput id="mcp-key" name="key" className="font-mono" />
               <p className="hint">Stored encrypted. Nobody can see it again, and it is never sent to the AI model.</p>
             </div>
           )}
@@ -143,12 +144,10 @@ export function McpConnectForm({ isAdmin, callbackUrl }: { isAdmin: boolean; cal
                   <label className="label" htmlFor="mcp-client-secret">
                     Client secret
                   </label>
-                  <input
+                  <SecretInput
                     id="mcp-client-secret"
                     name="client_secret"
-                    type="password"
-                    autoComplete="off"
-                    className="input font-mono"
+                    className="font-mono"
                   />
                 </div>
                 <div className="sm:col-span-2">

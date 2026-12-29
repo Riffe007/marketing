@@ -1,3 +1,4 @@
+import { SecretInput } from "@/components/secret-input";
 import { saveCustomApi } from "@/app/(app)/platform-actions";
 import { AUTH_TYPES, type CustomApi } from "@/lib/custom-apis";
 
@@ -75,12 +76,10 @@ export function ApiConnectionForm({
           <label className="label" htmlFor="secret">
             Key, token or user:password
           </label>
-          <input
+          <SecretInput
             id="secret"
             name="secret"
-            type="password"
-            autoComplete="off"
-            className="input font-mono"
+            className="font-mono"
             placeholder={hasSecret ? "Saved. Leave blank to keep it." : ""}
           />
         </div>
