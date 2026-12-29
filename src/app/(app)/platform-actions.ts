@@ -1,5 +1,8 @@
 "use server";
 
+import { syncMailchimpLists } from "@/lib/newsletters/mailchimp";
+import { TRACKING_SECRET } from "@/lib/newsletters/tracking";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { forgetSalesforceData } from "@/lib/salesforce";
 import { SOCIAL_CONNECTIONS, forgetSocialAccount, isSocial, socialCallbackUrl, startState } from "@/lib/social";
 import { aiProblem } from "@/lib/ai/errors";
@@ -291,6 +294,15 @@ export async function saveIntegration(formData: FormData) {
   if (error) back("/integrations", "error", error.message);
 
   void audit(supabase, { actorId: user.id, type: "integration.connected", detail: { id: integration.id } });
+  if (integration.id === "mailchimp") {
+    try {
+      const count = await syncMailchimpLists(createAdminClient()!);
+      revalidatePath("/", "layout");
+      return back("/integrations", "ok", `Mailchimp connected. ${count === 1 ? "1 audience is" : `${count} audiences are`} now under Mailing lists.`);
+    } catch (error) {
+      return back("/integrations", "error", `Mailchimp was saved, but its audiences could not be read. ${message(error, "")}`.trim());
+    }
+  }
   revalidatePath("/", "layout");
   back("/integrations", "ok", `${integration.name} connected.`);
 }
@@ -358,6 +370,7 @@ export async function disconnectIntegration(formData: FormData) {
   await deleteSecret(integrationSecret(id));
   if (isSocial(id)) await forgetSocialAccount(id);
   if (id === "salesforce") await forgetSalesforceData();
+  if (id === "resend") await deleteSecret(TRACKING_SECRET);
   void audit(supabase, { actorId: user.id, type: isAdmin ? "integration.disconnected" : "integration.withdrawn", detail: { id } });
   revalidatePath("/", "layout");
   back("/integrations", "ok", isAdmin ? "Disconnected." : "Request withdrawn.");

@@ -1,6 +1,7 @@
 import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { MEDIA_BUCKET } from "@/lib/media";
+import { sendNewsletters } from "@/lib/newsletters/send";
 import { safeFetch } from "@/lib/safe-fetch";
 import { getJsonSecret } from "@/lib/secrets";
 import { postDirect, socialRoutes } from "@/lib/social";
@@ -35,12 +36,29 @@ type Claimed = {
  * a repeat. After MAX_PUBLISH_ATTEMPTS failures the scheduler gives up on a piece; the
  * approvers are told by email (see notifications.ts) and can reschedule it to try again.
  *
- * Facebook, Instagram and LinkedIn are posted to directly once an admin has signed in to them.
+ * Pieces with a mailing list are sent to it (see newsletters/send.ts).
+ * Facebook, Instagram, LinkedIn and X are posted to directly once an admin has signed in to them.
  * Everything else goes through the connected webhook automation (Zapier, Make, a posting
  * service), which receives the channel and routes it to the right place.
  * `client` must be the service-role client: this runs with no one signed in.
  */
 export async function publishDue(client: SupabaseClient): Promise<PublishSummary> {
+  // Newsletters have their own path; trouble with one must not hold up the other.
+  const newsletters = await sendNewsletters(client).catch((error): PublishSummary => {
+    console.error("[publisher] newsletters failed", error);
+    return { due: 0, sent: 0, failed: 1, gaveUp: 0, reason: "Newsletters could not be sent this time; see the server log." };
+  });
+  const posts = await publishPosts(client);
+  return {
+    due: posts.due + newsletters.due,
+    sent: posts.sent + newsletters.sent,
+    failed: posts.failed + newsletters.failed,
+    gaveUp: posts.gaveUp + newsletters.gaveUp,
+    reason: [posts.reason, newsletters.reason].filter(Boolean).join(" ") || undefined,
+  };
+}
+
+async function publishPosts(client: SupabaseClient): Promise<PublishSummary> {
   const { data: connections } = await client.from("integration_connections").select("id").eq("enabled", true).eq("status", "approved");
   const connectedIds = (connections ?? []).map((c) => c.id as string);
   const secrets: Record<string, string> = connectedIds.includes("webhook") ? await getJsonSecret("integration:webhook") : {};
@@ -50,6 +68,7 @@ export async function publishDue(client: SupabaseClient): Promise<PublishSummary
       .from("content_items")
       .select("id", { count: "exact", head: true })
       .eq("status", "approved")
+      .is("list_id", null)
       .is("publish_gave_up_at", null)
       .lte("scheduled_for", new Date().toISOString());
     return {

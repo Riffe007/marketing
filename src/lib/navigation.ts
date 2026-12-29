@@ -13,6 +13,7 @@ import {
   Globe,
   Image as ImageIcon,
   Lightbulb,
+  Mails,
   Megaphone,
   MessageSquareText,
   PenLine,
@@ -64,6 +65,7 @@ export const NAV: NavSection[] = [
       ...(VIDEO_ENABLED ? [{ href: "/video", label: "Video", icon: Clapperboard, keywords: "clip" }] : []),
       { href: "/sites", label: "Landing pages", icon: Globe, keywords: "websites site builder" },
       { href: "/library", label: "Library", icon: FolderOpen, keywords: "content drafts saved" },
+      { href: "/lists", label: "Mailing lists", icon: Mails, requires: "lists.manage", keywords: "newsletter contacts subscribers audience mailchimp email" },
     ],
   },
   {

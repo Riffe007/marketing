@@ -51,7 +51,7 @@ export async function createContent(input: {
 
 export async function updateContent(
   id: string,
-  input: { title: string; body: string; scheduledFor: string | null },
+  input: { title: string; body: string; scheduledFor: string | null; listId?: string | null },
 ): Promise<Result> {
   const { supabase } = await requireProfile();
 
@@ -62,6 +62,7 @@ export async function updateContent(
       title: input.title.trim().slice(0, 200) || "Untitled",
       body: input.body,
       scheduled_for: input.scheduledFor,
+      ...(input.listId !== undefined ? { list_id: input.listId || null } : {}),
       updated_at: new Date().toISOString(),
     })
     .eq("id", id)
@@ -81,8 +82,8 @@ const TRANSITIONS = {
   posted: { from: ["approved"], to: "posted" },
 } as const;
 
-/** Square-bracket placeholders the AI leaves for the author, such as [event date] or [sign-up link]. */
-const PLACEHOLDER = /\[(?!\d+\])[^\[\]\n]{2,60}\]/;
+/** Square-bracket placeholders the AI leaves for the author, such as [event date], but not [links](https://…). */
+const PLACEHOLDER = /\[(?!\d+\])[^\[\]\n]{2,60}\](?!\(https?:)/;
 
 /**
  * Moves content through the approval steps. The database refuses approval from anyone who is

@@ -32,7 +32,7 @@ export default async function ApprovalsPage({ searchParams }: PageProps<"/approv
   // Approvers see everything waiting; everyone else sees what they have sent.
   let contentQuery = supabase
     .from("content_items")
-    .select("id, user_id, channel, title, body, status, scheduled_for, submitted_at, review_note, revision, media_id, campaigns(name), profiles!content_items_user_id_fkey(full_name, email)")
+    .select("id, user_id, channel, title, body, status, scheduled_for, submitted_at, review_note, revision, media_id, list_id, mailing_lists(name), campaigns(name), profiles!content_items_user_id_fkey(full_name, email)")
     .order("submitted_at", { ascending: true });
   contentQuery = approver
     ? contentQuery.eq("status", "in_review")
@@ -100,6 +100,8 @@ export default async function ApprovalsPage({ searchParams }: PageProps<"/approv
       };
     }),
   ];
+  const { data: counts } = items?.some((i) => i.list_id) ? await supabase.rpc("mailing_list_counts") : { data: null };
+  const people = new Map(((counts ?? []) as { list_id: string; subscribed: number }[]).map((c) => [c.list_id, Number(c.subscribed)]));
   const empty = !items?.length && !sites?.length && !connections.length;
 
   return (
@@ -270,6 +272,11 @@ export default async function ApprovalsPage({ searchParams }: PageProps<"/approv
               <p className="max-h-72 overflow-y-auto whitespace-pre-wrap rounded-md border border-slate-200 bg-slate-50 p-3 text-sm leading-relaxed text-slate-900">
                 {item.body}
               </p>
+              {item.list_id && (
+                <p className="text-sm font-medium text-slate-900">
+                  Emails {(people.get(item.list_id) ?? 0).toLocaleString("en-US")} people on &quot;{(item.mailing_lists as unknown as { name: string } | null)?.name}&quot;. Open it to see how it looks.
+                </p>
+              )}
               <p className="text-xs text-slate-500">
                 {item.scheduled_for
                   ? `Goes out ${when.format(new Date(item.scheduled_for))} ET once approved.`

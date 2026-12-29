@@ -3,7 +3,7 @@ import { readJson, type IntegrationDef } from "./types";
 export const resend: IntegrationDef = {
   id: "resend",
   name: "Email (Resend)",
-  description: "Send emails from a verified SAVI address.",
+  description: "Send emails from a verified SAVI address: alerts, invitations, and newsletters to lists kept in the hub.",
   colors: ["#34c759", "#1f8f3e"],
   fields: [
     { key: "api_key", label: "Resend API key", secret: true },
@@ -13,6 +13,14 @@ export const resend: IntegrationDef = {
       placeholder: "SAVI <outreach@yourdomain.org>",
       help: "Must be on a domain verified in Resend.",
     },
+    {
+      key: "postal_address",
+      label: "SAVI's mailing address",
+      optional: true,
+      placeholder: "SAVI, 123 Main St, City, ST 12345",
+      help: "Needed for newsletters: the law requires a postal address in every one. A PO box is fine.",
+    },
+    { key: "reply_to", label: "Replies go to", optional: true, placeholder: "info@yourdomain.org", help: "Leave blank to use the From address." },
   ],
   async test(config) {
     const res = await fetch("https://api.resend.com/domains", {
