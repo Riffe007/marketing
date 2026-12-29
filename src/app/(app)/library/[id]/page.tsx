@@ -6,6 +6,8 @@ import { Notice } from "@/components/notice";
 import { ResultsForm } from "@/components/results-form";
 import { StatusBadge } from "@/components/status-badge";
 import { signedUrl } from "@/lib/media";
+import { googleAccount } from "@/lib/google";
+import { renderNewsletter } from "@/lib/newsletters/render";
 import { can } from "@/lib/policy";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { Editor } from "./editor";
@@ -25,12 +27,22 @@ export default async function ContentPage({ params, searchParams }: PageProps<"/
 
   const { data: item } = await supabase
     .from("content_items")
-    .select("id, user_id, channel, title, body, status, scheduled_for, topic, review_note, revision, publish_result, campaign_id, campaigns(name), content_metrics(*), media_items(storage_path, prompt)")
+    .select("id, user_id, channel, title, body, status, scheduled_for, topic, review_note, revision, publish_result, list_id, send_started_at, campaign_id, campaigns(name), content_metrics(*), media_items(storage_path, prompt)")
     .eq("id", id)
     .maybeSingle();
   if (!item) notFound();
   const { data: othersCanApprove } = await supabase.rpc("other_approver_exists");
   const isOwner = item.user_id === profile.id;
+  const isEmail = item.channel === "email" || item.channel === "newsletter";
+  const [{ data: lists }, { data: counts }, { data: progress }] = isEmail
+    ? await Promise.all([
+        supabase.from("mailing_lists").select("id, name").order("name"),
+        supabase.rpc("mailing_list_counts"),
+        supabase.rpc("newsletter_progress", { item: id }),
+      ])
+    : [{ data: null }, { data: null }, { data: null }];
+  const people = new Map(((counts ?? []) as { list_id: string; subscribed: number }[]).map((c) => [c.list_id, Number(c.subscribed)]));
+  const sent = (progress as { recipients: number; waiting: number; sent: number; bounced: number; opened: number; clicked: number; unsubscribed: number }[] | null)?.[0];
   const mayApprove = can(profile, "content.approve") && !(isOwner && othersCanApprove);
   const { data: versions } = await supabase
     .from("content_versions")
@@ -44,6 +56,13 @@ export default async function ContentPage({ params, searchParams }: PageProps<"/
   // security); the file is stored under its creator, so the link is signed with the service role.
   const image = item.media_items as unknown as { storage_path: string | null; prompt: string } | null;
   const imageUrl = image?.storage_path ? await signedUrl(createAdminClient() ?? supabase, image.storage_path) : null;
+
+  const preview = isEmail
+    ? renderNewsletter({
+        piece: item, imageUrl, imageAlt: item.title, firstName: "Sam",
+        reason: "Why they are receiving it goes here.", address: "SAVI's mailing address goes here.", unsubscribeUrl: "#",
+      })
+    : null;
 
   return (
     <div className="mx-auto max-w-5xl space-y-4">
@@ -76,11 +95,25 @@ export default async function ContentPage({ params, searchParams }: PageProps<"/
         </figure>
       )}
       <Editor
-        key={`${item.status}-${item.scheduled_for}`}
+        key={`${item.status}-${item.scheduled_for}-${item.list_id}`}
         item={item}
         isOwner={isOwner}
         canApprove={mayApprove}
+        googleDocs={Boolean(await googleAccount())}
+        lists={isEmail ? (lists ?? []).map((l) => ({ ...l, people: people.get(l.id) ?? 0 })) : undefined}
       />
+      {sent && sent.recipients > 0 && (
+        <p className="card text-sm text-slate-700">
+          {sent.sent} of {sent.recipients} sent{sent.waiting ? `, ${sent.waiting} to go` : ""}. {sent.bounced} bounced, {sent.opened} opened, {sent.clicked} clicked, {sent.unsubscribed} unsubscribed.
+        </p>
+      )}
+      {preview && (
+        <details className="card text-sm" open={item.status === "in_review"}>
+          <summary className="cursor-pointer font-semibold text-brand">How the email looks</summary>
+          <p className="mt-1 text-slate-600">Subject: {preview.subject}. This is the last saved version.</p>
+          <iframe title="Email preview" sandbox="" srcDoc={preview.html} className="mt-3 h-[36rem] w-full rounded-md border border-slate-200 bg-white" />
+        </details>
+      )}
       <Notice ok={ok} error={error} />
       {versions && versions.length > 1 && (
         <details className="card text-sm">

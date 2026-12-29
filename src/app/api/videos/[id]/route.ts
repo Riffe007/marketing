@@ -1,11 +1,10 @@
 import { NextResponse } from "next/server";
 import { requireApiUser } from "@/lib/api-auth";
 import { withUrl, type MediaItem } from "@/lib/media";
-import { checkVideo } from "@/lib/videos";
 
-export const maxDuration = 300;
+export const maxDuration = 30;
 
-/** Checks on a video that is being made, and saves the file once it is finished. */
+/** Whether a video that is being made is finished yet. */
 export async function GET(_request: Request, { params }: RouteContext<"/api/videos/[id]">) {
   const { id } = await params;
   const auth = await requireApiUser();
@@ -22,7 +21,5 @@ export async function GET(_request: Request, { params }: RouteContext<"/api/vide
   const item = data as MediaItem | null;
   if (!item) return NextResponse.json({ error: "Video not found" }, { status: 404 });
 
-  const result = await checkVideo(supabase, item);
-  const url = result.item.status === "ready" ? (await withUrl(supabase, result.item)).url : null;
-  return NextResponse.json({ item: { ...result.item, url }, progress: result.progress, warning: result.warning });
+  return NextResponse.json({ item: await withUrl(supabase, item) });
 }

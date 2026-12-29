@@ -49,6 +49,7 @@ export type Capability =
   | "knowledge.manage"
   | "content.viewAll"
   | "content.approve"
+  | "lists.manage"
   | "benchmarks.edit"
   | "activity.view"
   | "automations.manage"
@@ -72,6 +73,8 @@ export function can(actor: Actor, capability: Capability, resource?: { ownerId?:
       return hasRole(actor, "admin");
     case "content.viewAll":
     case "content.approve":
+    // Who is on a mailing list is personal data, so only approvers see it.
+    case "lists.manage":
     // Connection requests are approved by the same people as content (can_approve() in the database).
     case "integrations.approve":
       // Mirrors can_approve() in the database, which is what actually enforces it.
@@ -263,7 +266,7 @@ async function writeAudit(supabase: SupabaseClient, event: AuditEvent) {
  * server is told to keep running until each write finishes; otherwise Vercel may stop the
  * function as soon as the reply is sent and the record is lost.
  */
-function keepAlive(write: Promise<void>): Promise<void> {
+export function keepAlive(write: Promise<void>): Promise<void> {
   try {
     after(() => write);
   } catch {

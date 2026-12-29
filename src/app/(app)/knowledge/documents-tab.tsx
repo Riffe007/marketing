@@ -1,6 +1,8 @@
 import { RotateCcw } from "lucide-react";
 import type { requireProfile } from "@/lib/auth";
-import { addKnowledge, deleteKnowledge, importWebPages } from "../actions";
+import Link from "next/link";
+import { googleAccount } from "@/lib/google";
+import { addKnowledge, deleteKnowledge, importGoogleDocs, importWebPages } from "../actions";
 import { rereadDocument } from "../knowledge-actions";
 import { GraphStatus } from "./knowledge-ui";
 
@@ -28,13 +30,15 @@ const SAVI_PAGES = [
 const date = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeZone: "America/New_York" });
 
 export async function DocumentsTab({ supabase, isAdmin }: { supabase: Supabase; isAdmin: boolean }) {
-  const [{ data: docs }, { data: facts }] = await Promise.all([
+  const [{ data: docs }, { data: facts }, google] = await Promise.all([
     supabase
       .from("kb_documents")
       .select("id, title, created_at, graph_status, graph_error, graph_parts, graph_progress, kb_chunks(count)")
       .order("created_at", { ascending: false }),
     // Facts per document, for "Read: N facts" (the view leaves out rejected ones).
     supabase.from("kg_document_stats").select("document_id, facts"),
+    // Only the account's address is shown, so people know who to share a Doc with.
+    isAdmin ? googleAccount().then((a) => a?.accountName ?? null) : null,
   ]);
   const factsPerDoc = new Map((facts ?? []).map((f) => [f.document_id as string, f.facts as number]));
 
@@ -72,6 +76,30 @@ export async function DocumentsTab({ supabase, isAdmin }: { supabase: Supabase; 
         </form>
       )}
       {isAdmin && (
+        <form action={importGoogleDocs} className="card h-fit space-y-4 lg:col-start-1">
+          <h2 className="font-semibold text-brand">Add Google Docs</h2>
+          {google ? (
+            <>
+              <div>
+                <label className="label" htmlFor="links">
+                  Links, one per line
+                </label>
+                <textarea id="links" name="links" className="input min-h-20 text-sm" placeholder="https://docs.google.com/document/d/…" required />
+                <p className="hint">The hub reads as {google}, so share each Doc with that address first. Adding a Doc again replaces the earlier copy.</p>
+              </div>
+              <button className="btn">Add Docs</button>
+            </>
+          ) : (
+            <p className="text-sm text-slate-600">
+              <Link className="underline" href="/setup?open=google#google">
+                Connect Google
+              </Link>{" "}
+              to add Docs by pasting their links.
+            </p>
+          )}
+        </form>
+      )}
+      {isAdmin && (
         <form action={importWebPages} className="card h-fit space-y-4 lg:col-start-1">
           <h2 className="font-semibold text-brand">Import from the website</h2>
           <div>
@@ -88,7 +116,7 @@ export async function DocumentsTab({ supabase, isAdmin }: { supabase: Supabase; 
         </form>
       )}
 
-      <div className={`card h-fit ${isAdmin ? "lg:col-start-2 lg:row-span-2 lg:row-start-1" : ""}`}>
+      <div className={`card h-fit ${isAdmin ? "lg:col-start-2 lg:row-span-3 lg:row-start-1" : ""}`}>
         <h2 className="font-semibold text-brand">Documents</h2>
         <p className="mt-1 text-xs text-slate-500">
           After a document is added, the AI reads it for facts (what each program offers, who it serves, what it requires) and

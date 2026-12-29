@@ -338,7 +338,7 @@ const CLAUDE_MAX_TOKENS = 32_000;
  * Models that accept Anthropic's server-side fallback: when the model declines a request, the
  * API answers it with a suitable other model in the same call instead of returning nothing.
  */
-const FALLBACK_MODELS = /^claude-(fable-5|mythos-5|opus-5|sonnet-5-5)/;
+const FALLBACK_MODELS = /^claude-(fable-5|mythos-5|opus-5|sonnet-5-[56])/;
 const FALLBACK_BETA = "server-side-fallback-2026-07-01";
 
 /**
@@ -476,7 +476,7 @@ function claudeResult(final: Anthropic.Beta.BetaMessage): ChatResult {
   const text = claudeText(final.content);
   // A turn cut off mid-way may hold an incomplete tool call, so its calls are not run.
   const toolCalls: ToolCall[] =
-    final.stop_reason === "max_tokens"
+    final.stop_reason === "max_tokens" || String(final.stop_reason) === "schema_enforcement_failed"
       ? []
       : final.content.flatMap((block) =>
           block.type === "tool_use" ? [{ id: block.id, name: block.name, arguments: JSON.stringify(block.input ?? {}) }] : [],

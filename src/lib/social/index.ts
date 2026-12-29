@@ -3,6 +3,7 @@ import { randomBytes, timingSafeEqual } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { MEDIA_BUCKET } from "@/lib/media";
 import { hubOrigin } from "@/lib/origin";
+import * as google from "@/lib/google";
 import * as salesforce from "@/lib/salesforce";
 import { deleteSecret, setSecret } from "@/lib/secrets";
 import * as linkedin from "./linkedin";
@@ -17,8 +18,8 @@ type Connection = {
   finishSignIn: (config: Record<string, string>, code: string, redirectUri: string, verifier: string) => Promise<SocialAccount>;
   check: (account: SocialAccount) => Promise<string>;
 };
-export type SocialConnection = "meta" | "linkedin" | "x" | "salesforce";
-export const SOCIAL_CONNECTIONS: Record<SocialConnection, Connection> = { meta, linkedin, x, salesforce };
+export type SocialConnection = "meta" | "linkedin" | "x" | "salesforce" | "google";
+export const SOCIAL_CONNECTIONS: Record<SocialConnection, Connection> = { meta, linkedin, x, salesforce, google };
 export const isSocial = (id: string): id is SocialConnection => Object.hasOwn(SOCIAL_CONNECTIONS, id);
 
 export const socialCallbackUrl = () => `${hubOrigin()}/api/social/callback`;

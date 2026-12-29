@@ -1,5 +1,10 @@
 "use server";
 
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { canMake, suits } from "@/lib/provider-presets";
+import { syncMailchimpLists } from "@/lib/newsletters/mailchimp";
+import { TRACKING_SECRET } from "@/lib/newsletters/tracking";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { forgetSalesforceData } from "@/lib/salesforce";
 import { SOCIAL_CONNECTIONS, forgetSocialAccount, isSocial, socialCallbackUrl, startState } from "@/lib/social";
 import { aiProblem } from "@/lib/ai/errors";
@@ -25,9 +30,12 @@ import {
   MODEL_KINDS,
   PROVIDER_PRESETS,
   listModels,
+  listProviders,
+  providerModels,
   testProviderKey,
   providerKey,
   providerSecret,
+  type ModelKind,
   type ProviderRow,
 } from "@/lib/models";
 import { audit, can, type Capability } from "@/lib/policy";
@@ -65,38 +73,83 @@ function checkBaseUrl(baseUrl: string): string | null {
   }
 }
 
+/** Adds a company's recommended models that are not there yet. The hub's first writing model becomes the default. */
+async function addRecommended(supabase: SupabaseClient, providerId: string, presetId: string): Promise<string[]> {
+  const recommended = PROVIDER_PRESETS.find((p) => p.id === presetId)?.recommended ?? [];
+  const existing = await listModels(supabase);
+  let hasDefault = existing.some((m) => m.is_default);
+  const added: string[] = [];
+  for (const { kind, modelId, label } of recommended) {
+    if (existing.some((m) => m.provider_id === providerId && m.model_id === modelId)) continue;
+    const isDefault = kind === "chat" && !hasDefault;
+    const { error } = await supabase.from("llm_models").insert({ provider_id: providerId, model_id: modelId, label, kind, is_default: isDefault });
+    if (error) throw new Error(error.message);
+    hasDefault ||= isDefault;
+    added.push(label);
+  }
+  return added;
+}
+
+/** Why a key does not work, or null. `rejected` means the company did not recognise it at all. */
+async function keyProblem(provider: ProviderRow, apiKey: string, model?: string): Promise<{ text: string; rejected: boolean } | null> {
+  try {
+    await testProviderKey(provider, apiKey, model);
+    return null;
+  } catch (error) {
+    return { text: aiProblem(error, true) ?? message(error, "The test failed."), rejected: (error as { status?: number }).status === 401 };
+  }
+}
+
 export async function addProvider(formData: FormData) {
   const { supabase, user } = await requireCapability("models.manage", "/models");
   const preset = PROVIDER_PRESETS.find((p) => p.id === text(formData, "preset")) ?? PROVIDER_PRESETS[0];
-  const name = text(formData, "name") || preset.name;
-  const baseUrl = text(formData, "base_url");
+  const custom = preset.id === "custom";
+  const name = (custom && text(formData, "name")) || preset.name;
+  const baseUrl = custom ? text(formData, "base_url") : preset.baseUrl;
   const apiKey = text(formData, "api_key");
-  const modelId = text(formData, "model_id");
 
+  if (custom && !baseUrl) back("/models", "error", "Enter the company's base URL.");
   const urlProblem = checkBaseUrl(baseUrl);
   if (urlProblem) back("/models", "error", urlProblem);
-  if (preset.id === "custom" && !baseUrl) back("/models", "error", "Enter the provider's base URL.");
-  if (apiKey && !secretsAvailable()) back("/models", "error", SECRETS_SETUP_MESSAGE);
-
-  const { data: provider, error } = await supabase
-    .from("llm_providers")
-    .insert({ name, preset: preset.id, base_url: baseUrl || null, key_env: preset.keyEnv || null })
-    .select("id")
-    .single();
-  if (error || !provider) return back("/models", "error", error?.message ?? "Could not add the provider.");
-
-  if (apiKey) await setSecret(providerSecret(provider.id), apiKey);
-  if (modelId) {
-    await supabase.from("llm_models").insert({
-      provider_id: provider.id,
-      model_id: modelId,
-      label: text(formData, "label") || `${modelId} (${name})`,
-    });
+  if (!apiKey) back("/models", "error", "Paste the API key first.");
+  if (!secretsAvailable()) back("/models", "error", SECRETS_SETUP_MESSAGE);
+  if (!custom && (await listProviders(supabase)).some((p) => p.preset === preset.id)) {
+    back("/models", "error", `${preset.name} is already in the list. Paste the new key in its box and press Save key.`);
   }
 
-  void audit(supabase, { actorId: user.id, type: "provider.added", detail: { name, keySaved: Boolean(apiKey) } });
-  revalidatePath("/models");
-  back("/models", "ok", `${name} added.`);
+  const values = { name, preset: preset.id, base_url: baseUrl || null, key_env: preset.keyEnv || null };
+  // A key the company does not recognise is not kept. Anything else (no credit yet, say) is: most
+  // companies show a key only once.
+  const problem = await keyProblem({ id: "", ...values }, apiKey, preset.recommended.find((m) => m.kind === "chat")?.modelId);
+  if (problem?.rejected) back("/models", "error", `${name} did not recognise that key. Copy the whole key and try again.`);
+
+  const { data: provider, error } = await supabase.from("llm_providers").insert(values).select("id").single();
+  if (error || !provider) return back("/models", "error", error?.message ?? "Could not add it.");
+  let added: string[];
+  try {
+    await setSecret(providerSecret(provider.id), apiKey);
+    added = await addRecommended(supabase, provider.id, preset.id);
+  } catch (error) {
+    return back("/models", "error", message(error, "Could not save the key."));
+  }
+
+  void audit(supabase, { actorId: user.id, type: "provider.added", detail: { name, keySaved: true } });
+  revalidatePath("/", "layout");
+  if (problem) back("/models", "error", `${name} was added, but it is not working yet. ${problem.text}`);
+  back("/models", "ok", `${name} is connected.${added.length ? ` Added ${added.join(" and ")}. To write with one of them, press Make default.` : " Now choose a model below."}`);
+}
+
+/** The company's own list of models for this use, so an admin picks one instead of typing its ID. */
+export async function availableModels(providerId: string, kind: ModelKind): Promise<{ models: { id: string; name: string }[]; error?: string }> {
+  const { supabase } = await requireCapability("models.manage", "/models");
+  const provider = (await listProviders(supabase)).find((p) => p.id === providerId);
+  const apiKey = provider && (await providerKey(provider));
+  if (!provider || !apiKey) return { models: [], error: "Save this company's key first to see its models." };
+  try {
+    return { models: (await providerModels(provider, apiKey)).filter((m) => suits(m.id, kind)) };
+  } catch (error) {
+    return { models: [], error: aiProblem(error, true) ?? "The list could not be loaded. Type the model's ID instead." };
+  }
 }
 
 export async function updateProvider(formData: FormData) {
@@ -116,8 +169,15 @@ export async function updateProvider(formData: FormData) {
       return back("/models", "error", message(error, "Could not save the key."));
     }
     void audit(supabase, { actorId: user.id, type: "provider.key.saved", detail: { name: provider.name } });
-    revalidatePath("/models");
-    return back("/models", "ok", `Key saved for ${provider.name}.`);
+    let models = (await listModels(supabase)).filter((m) => m.provider_id === id);
+    if (!models.length) {
+      await addRecommended(supabase, id, provider.preset);
+      models = (await listModels(supabase)).filter((m) => m.provider_id === id);
+    }
+    const problem = await keyProblem(provider, apiKey, models.find((m) => m.enabled && m.kind === "chat")?.model_id);
+    revalidatePath("/", "layout");
+    if (problem) return back("/models", "error", `The key was saved for ${provider.name}, but it is not working. ${problem.text}`);
+    return back("/models", "ok", `Key saved for ${provider.name}, and it works.`);
   }
 
   if (intent === "test") {
@@ -162,9 +222,9 @@ export async function addModel(formData: FormData) {
   const label = text(formData, "label") || modelId;
   const kind = MODEL_KINDS.find((k) => k.id === text(formData, "kind"))?.id ?? "chat";
   if (!providerId || !modelId) back("/models", "error", "Choose a provider and enter the model ID.");
-  if (kind !== "chat") {
-    const { data: provider } = await supabase.from("llm_providers").select("preset").eq("id", providerId).maybeSingle();
-    if (provider?.preset === "anthropic") back("/models", "error", "Claude writes and chats but does not make images or video. Add an OpenAI model for those.");
+  const { data: provider } = await supabase.from("llm_providers").select("preset").eq("id", providerId).maybeSingle();
+  if (!canMake(provider?.preset ?? "custom", kind)) {
+    back("/models", "error", kind === "video" ? "Videos are made with Google. Add Google first." : "Claude writes and chats but does not make images. Use an OpenAI model for those.");
   }
 
   // The first writing model becomes the default one.
@@ -181,7 +241,7 @@ export async function addModel(formData: FormData) {
   });
   if (error) back("/models", "error", error.message);
 
-  revalidatePath("/models");
+  revalidatePath("/", "layout");
   back("/models", "ok", `${label} added.`);
 }
 
@@ -242,6 +302,9 @@ async function mergedConfig(formData: FormData) {
     if (value) (field.secret ? secret : plain)[field.key] = value;
   }
 
+  // A browser that fills in the person's own sign-in puts their email here.
+  const mixedUp = integration.fields.find((f) => /_id$/.test(f.key) && plain[f.key]?.includes("@"));
+  if (mixedUp) return back("/integrations", "error", `${integration.name}: that is an email address, not the ${mixedUp.label}. Clear both boxes and paste the values again.`);
   const problem = integration.validate?.({ ...plain, ...secret });
   if (problem) return back("/integrations", "error", `${integration.name}: ${problem}`);
 
@@ -277,6 +340,12 @@ export async function saveIntegration(formData: FormData) {
   } catch (error) {
     return back("/integrations", "error", message(error, "Could not save the credentials."));
   }
+  if (integration.id === "mailchimp") {
+    // Mailchimp's keys last a year, so the day a new one is pasted is kept for the reminder.
+    const { data: before } = await supabase.from("integration_connections").select("config").eq("id", "mailchimp").maybeSingle();
+    const since = (before?.config as { key_saved_at?: string } | null)?.key_saved_at;
+    plain.key_saved_at = text(formData, "api_key") || !since ? now : since;
+  }
   const { error } = await supabase.from("integration_connections").upsert({
     id: integration.id,
     config: plain,
@@ -291,6 +360,15 @@ export async function saveIntegration(formData: FormData) {
   if (error) back("/integrations", "error", error.message);
 
   void audit(supabase, { actorId: user.id, type: "integration.connected", detail: { id: integration.id } });
+  if (integration.id === "mailchimp") {
+    try {
+      const count = await syncMailchimpLists(createAdminClient()!);
+      revalidatePath("/", "layout");
+      return back("/integrations", "ok", `Mailchimp connected. ${count === 1 ? "1 audience is" : `${count} audiences are`} now under Mailing lists.`);
+    } catch (error) {
+      return back("/integrations", "error", `Mailchimp was saved, but its audiences could not be read. ${message(error, "")}`.trim());
+    }
+  }
   revalidatePath("/", "layout");
   back("/integrations", "ok", `${integration.name} connected.`);
 }
@@ -358,6 +436,7 @@ export async function disconnectIntegration(formData: FormData) {
   await deleteSecret(integrationSecret(id));
   if (isSocial(id)) await forgetSocialAccount(id);
   if (id === "salesforce") await forgetSalesforceData();
+  if (id === "resend") await deleteSecret(TRACKING_SECRET);
   void audit(supabase, { actorId: user.id, type: isAdmin ? "integration.disconnected" : "integration.withdrawn", detail: { id } });
   revalidatePath("/", "layout");
   back("/integrations", "ok", isAdmin ? "Disconnected." : "Request withdrawn.");

@@ -272,6 +272,10 @@
       border-color 0.15s,
       background-color 0.15s;
   }
+  /* Hides a key like a password box, without the browser treating it as one. */
+  .secret-input:not(:placeholder-shown) {
+    -webkit-text-security: disc;
+  }
   .input::placeholder {
     color: rgb(148 163 184 / 0.6);
   }

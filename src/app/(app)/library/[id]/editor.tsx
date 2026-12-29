@@ -4,7 +4,8 @@ import { useRouter } from "next/navigation";
 import { useState, useTransition } from "react";
 import { StatusBadge } from "@/components/status-badge";
 import { streamGenerate } from "@/lib/stream-client";
-import { deleteContent, setContentStatus, updateContent } from "../../actions";
+import { deleteContent, saveToGoogleDocs, setContentStatus, updateContent } from "../../actions";
+import { sendTest } from "../../list-actions";
 
 type Item = {
   id: string;
@@ -16,7 +17,11 @@ type Item = {
   review_note: string | null;
   publish_result: string | null;
   revision: number;
+  list_id: string | null;
+  send_started_at: string | null;
 };
+
+export type ListChoice = { id: string; name: string; people: number };
 
 const QUICK_EDITS = ["Make it shorter", "Make it warmer", "Make it more direct", "Add a stronger call to action"];
 
@@ -27,13 +32,16 @@ function toLocalInput(iso: string | null) {
   return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 }
 
-type Props = { item: Item; isOwner: boolean; canApprove: boolean };
+/** `lists` is given only for emails and newsletters. */
+type Props = { item: Item; isOwner: boolean; canApprove: boolean; lists?: ListChoice[]; googleDocs?: boolean };
 
-export function Editor({ item, isOwner, canApprove }: Props) {
+export function Editor({ item, isOwner, canApprove, lists, googleDocs }: Props) {
   const router = useRouter();
   const [title, setTitle] = useState(item.title);
   const [body, setBody] = useState(item.body);
   const [scheduledFor, setScheduledFor] = useState(() => toLocalInput(item.scheduled_for));
+  const [listId, setListId] = useState(item.list_id ?? "");
+  const [doc, setDoc] = useState<string | null>(null);
   const [instruction, setInstruction] = useState("");
   const [note, setNote] = useState("");
   const [refining, setRefining] = useState(false);
@@ -41,9 +49,10 @@ export function Editor({ item, isOwner, canApprove }: Props) {
   const [copied, setCopied] = useState(false);
   const [pending, startTransition] = useTransition();
 
-  const locked = item.status === "posted";
+  const sending = Boolean(item.send_started_at) && item.status !== "posted";
+  const locked = item.status === "posted" || sending;
   const canEdit = (isOwner || canApprove) && !locked;
-  const wordsChanged = title !== item.title || body !== item.body;
+  const wordsChanged = title !== item.title || body !== item.body || listId !== (item.list_id ?? "");
   const dirty = wordsChanged || scheduledFor !== toLocalInput(item.scheduled_for);
 
   const save = () =>
@@ -51,13 +60,14 @@ export function Editor({ item, isOwner, canApprove }: Props) {
       title,
       body,
       scheduledFor: scheduledFor ? new Date(scheduledFor).toISOString() : null,
+      ...(lists ? { listId: listId || null } : {}),
     });
 
   /** Saves any edits, then optionally moves the item to its next step. */
   function run(step: Parameters<typeof setContentStatus>[1] | null, done: string) {
     setNotice(null);
     startTransition(async () => {
-      if (dirty && canEdit) {
+      if (dirty && (canEdit || sending)) {
         const saved = await save();
         if (saved.error) return setNotice({ kind: "error", text: saved.error });
       }
@@ -95,6 +105,29 @@ export function Editor({ item, isOwner, canApprove }: Props) {
     setTimeout(() => setCopied(false), 1500);
   }
 
+  function toGoogleDocs() {
+    setNotice(null);
+    startTransition(async () => {
+      const result = await saveToGoogleDocs(item.id);
+      setDoc(result.url ?? null);
+      setNotice(result.error ? { kind: "error", text: result.error } : { kind: "ok", text: `Saved as a Google Doc. ${result.note ?? ""}`.trim() });
+    });
+  }
+
+  /** Sends the saved version to the person asking. */
+  function test() {
+    setNotice(null);
+    startTransition(async () => {
+      if (dirty && canEdit) {
+        const saved = await save();
+        if (saved.error) return setNotice({ kind: "error", text: saved.error });
+        router.refresh();
+      }
+      const result = await sendTest(item.id);
+      setNotice(result.error ? { kind: "error", text: result.error } : { kind: "ok", text: result.ok ?? "Test sent." });
+    });
+  }
+
   function remove() {
     if (!window.confirm("Delete this content? This cannot be undone.")) return;
     startTransition(() => deleteContent(item.id));
@@ -108,7 +141,9 @@ export function Editor({ item, isOwner, canApprove }: Props) {
           {item.status === "draft" && "Only you can see this until you send it for approval."}
           {item.status === "in_review" && "Waiting for an approver. It will not go out until approved."}
           {item.status === "approved" &&
-            (item.scheduled_for
+            (sending
+              ? (item.publish_result ?? "Going out now. Large lists take a few minutes.")
+              : item.scheduled_for
               ? "Approved. It goes out on its own at the scheduled time."
               : "Approved. Set a time to send it automatically, or post it yourself.")}
           {item.status === "posted" && (item.publish_result ?? "This has gone out.")}
@@ -119,7 +154,7 @@ export function Editor({ item, isOwner, canApprove }: Props) {
       )}
       {item.status === "approved" && wordsChanged && (
         <p className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-900">
-          You have changed the wording. Saving will send this back to draft, and it will need approving again.
+          You have changed the wording or the mailing list. Saving will send this back to draft, and it will need approving again.
         </p>
       )}
 
@@ -178,6 +213,28 @@ export function Editor({ item, isOwner, canApprove }: Props) {
         </div>
       )}
 
+      {lists && (
+        <div className="space-y-2">
+          <div className="max-w-md">
+            <label className="label" htmlFor="list">
+              Send to mailing list
+            </label>
+            <select id="list" className="input" value={listId} onChange={(e) => setListId(e.target.value)} disabled={!canEdit}>
+              <option value="">No list (not sent by the hub)</option>
+              {lists.map((l) => (
+                <option key={l.id} value={l.id}>
+                  {l.name} ({l.people.toLocaleString("en-US")})
+                </option>
+              ))}
+            </select>
+            <p className="hint">Write {"{first_name}"} to greet each person by name. Start the text with &quot;Subject:&quot; to set the subject line.</p>
+          </div>
+          <button type="button" className="btn-secondary" onClick={test} disabled={pending || refining}>
+            Send me a test
+          </button>
+        </div>
+      )}
+
       <div className="max-w-xs">
         <label className="label" htmlFor="scheduled">
           Send or post at
@@ -188,7 +245,7 @@ export function Editor({ item, isOwner, canApprove }: Props) {
           className="input"
           value={scheduledFor}
           onChange={(e) => setScheduledFor(e.target.value)}
-          disabled={!canEdit}
+          disabled={!(isOwner || canApprove) || item.status === "posted"}
         />
         <p className="hint">In your own time zone. Nothing goes out before it is approved, whatever time is set.</p>
       </div>
@@ -203,7 +260,7 @@ export function Editor({ item, isOwner, canApprove }: Props) {
       )}
 
       <div className="flex flex-wrap items-center gap-2 border-t border-slate-200 pt-4">
-        {canEdit && (
+        {(canEdit || sending) && (
           <button type="button" className="btn-secondary" onClick={() => run(null, "Saved.")} disabled={pending || refining || !dirty}>
             {pending ? "Working…" : "Save changes"}
           </button>
@@ -237,7 +294,7 @@ export function Editor({ item, isOwner, canApprove }: Props) {
             </button>
           </>
         )}
-        {(isOwner || canApprove) && item.status === "approved" && (
+        {(isOwner || canApprove) && item.status === "approved" && !item.list_id && (
           <button type="button" className="btn-secondary" onClick={() => run("posted", "Marked as posted.")} disabled={pending}>
             I posted this myself
           </button>
@@ -245,6 +302,16 @@ export function Editor({ item, isOwner, canApprove }: Props) {
         <button type="button" className="btn-secondary" onClick={copy}>
           {copied ? "Copied" : "Copy content"}
         </button>
+        {googleDocs && (
+          <button type="button" className="btn-secondary" onClick={toGoogleDocs} disabled={pending || refining || dirty} title={dirty ? "Save your changes first" : undefined}>
+            Save to Google Docs
+          </button>
+        )}
+        {doc && (
+          <a className="text-sm underline" href={doc} target="_blank" rel="noreferrer">
+            Open the Google Doc
+          </a>
+        )}
         {isOwner && !locked && (
           <button type="button" className="btn-danger ml-auto" onClick={remove} disabled={pending}>
             Delete

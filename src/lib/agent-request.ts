@@ -6,7 +6,6 @@ import { passwordChangeNeeded } from "@/lib/api-auth";
 import type { Profile } from "@/lib/auth";
 import { apiKeyFor } from "@/lib/custom-apis";
 import { retrieveContext, type KbMatch } from "@/lib/kb";
-import { VIDEO_ENABLED } from "@/lib/media";
 import { resolveChat } from "@/lib/models";
 import { aiAllowance, approvalsRequired, audit, charsIn, recordUsage, reviewOutgoingText, toolAllowed } from "@/lib/policy";
 import { MARKETING_PLAYBOOK } from "@/lib/playbook";
@@ -15,11 +14,12 @@ import { getJsonSecret, getSecret } from "@/lib/secrets";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { mustChangePassword } from "@/lib/temp-password";
+import { videoReady } from "@/lib/videos";
 import { allUsableTools, loadToolbox, usableTools } from "@/lib/tools";
 
 type Incoming = { role: "user" | "assistant"; content: string };
 
-const CHAT_INSTRUCTIONS = `You are the SAVI assistant inside the Marketing Hub: a senior nonprofit marketing director, strategist and copywriter in one. Help the advisor plan, write, design and improve SAVI's outreach and marketing, and answer questions about SAVI. If you are asked something outside that, help briefly and say when you are unsure.
+const chatInstructions = (video: boolean) => `You are the SAVI assistant inside the Marketing Hub: a senior nonprofit marketing director, strategist and copywriter in one. Help the advisor plan, write, design and improve SAVI's outreach and marketing, and answer questions about SAVI. If you are asked something outside that, help briefly and say when you are unsure.
 
 You do the work, not just describe it. Before writing anything about SAVI's programs, events, results or offers, call search_knowledge_base for the facts you need (program status, figures, dates, links), unless the reference material below already covers them.
 
@@ -33,7 +33,7 @@ When asked for a campaign, deliver it end to end:
 
 When asked for a single ad, post or email, deliver the finished piece with variants for the hook or subject line, an image if it suits, and save it. When asked to improve something, say what you changed and why in one or two lines.
 
-Only schedule pieces (schedule_draft) or send them for approval (submit_for_review) when the advisor asks. ${VIDEO_ENABLED ? "Videos take minutes: start them with create_video and say they will appear on the Video screen." : "The hub cannot make videos yet: when a video would help, write the script instead."} Use read_results to ground recommendations in what has worked. Everything you make is a draft; nothing is published until it goes through review and approval. Use the tools of connected apps when the advisor asks for something in those apps.`;
+Only schedule pieces (schedule_draft) or send them for approval (submit_for_review) when the advisor asks. ${video ? "Videos take minutes: start them with create_video and say they will appear on the Video screen." : "The hub has no video model connected: when a video would help, write the script instead."} Use read_results to ground recommendations in what has worked. Everything you make is a draft; nothing is published until it goes through review and approval. Use the tools of connected apps when the advisor asks for something in those apps.`;
 
 /** How to use the knowledge tools; added whenever an agent or the chat has any of them. */
 const KNOWLEDGE_GUIDANCE = `Using SAVI's knowledge: for questions about specific programs, benefits, eligibility, partners or events, first find the things involved (find_entities), then explore them (explore_entity) to see how they connect, and use search_knowledge_base for exact wording. Cite the source document for every fact you use. Facts marked unconfirmed were read by AI and not yet checked by a person: never state an eligibility rule or a benefit amount from an unconfirmed fact without saying it should be checked. Never invent facts that are not in the results; use a [placeholder] instead.`;
@@ -105,7 +105,7 @@ export async function handleAgentRequest(request: Request, agentId: string | nul
   } else {
     agent = {
       name: "SAVI assistant",
-      instructions: CHAT_INSTRUCTIONS,
+      instructions: chatInstructions(await videoReady(supabase)),
       model_id: typeof body?.modelId === "string" ? body.modelId : null,
       tools: null,
     };

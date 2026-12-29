@@ -1,3 +1,5 @@
+import { loadReminders } from "@/lib/reminders";
+import { createAdminClient } from "@/lib/supabase/admin";
 import Link from "next/link";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import {
@@ -6,7 +8,11 @@ import {
   ArrowRight,
   CheckCircle2,
   CircleSlash,
+  Image as ImageIcon,
   Lightbulb,
+  Megaphone,
+  MessageSquareText,
+  PenLine,
   Plus,
   TrendingDown,
   TrendingUp,
@@ -30,6 +36,12 @@ import { costPerConversion, groupOf, reach, topPieces, total, type Metrics, type
 const DAY = 24 * 60 * 60 * 1000;
 /** Server components render once per request, so reading the clock here is stable for the page. */
 const requestTime = () => Date.now();
+const JOBS: { href: string; label: string; hint: string; icon: LucideIcon }[] = [
+  { href: "/create", label: "Write a post or email", hint: "Say what it is about and get drafts", icon: PenLine },
+  { href: "/images", label: "Make a picture", hint: "Describe it in your own words", icon: ImageIcon },
+  { href: "/campaigns#new", label: "Plan a campaign", hint: "Several pieces around one goal", icon: Megaphone },
+  { href: "/chat", label: "Ask the assistant", hint: "Questions, ideas or help", icon: MessageSquareText },
+];
 const dateOnly = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 const RANGES = [7, 30, 90] as const;
 const MEASURES = {
@@ -53,7 +65,7 @@ const dayOf = (value: string | null) => (value ? campaignDay.format(new Date(`${
 const hourIn = new Intl.DateTimeFormat("en-US", { hour: "numeric", hour12: false, timeZone: "America/New_York" });
 
 /**
- * The command center: how SAVI's marketing is doing, what needs attention, and whether the
+ * Home: shortcuts to common jobs, how SAVI's marketing is doing, what needs attention, and whether the
  * hub itself is working. Leaders (approvers) see the whole team; advisors see their own work.
  */
 export default async function CommandCenter({ searchParams }: PageProps<"/">) {
@@ -64,8 +76,9 @@ export default async function CommandCenter({ searchParams }: PageProps<"/">) {
   const leader = can(profile, "content.viewAll");
   const now = requestTime();
   const mineOnly = leader ? undefined : profile.id;
+  const admin = createAdminClient();
 
-  const [current, previous, benchmarks, campaigns, checks, upcoming, setup] = await Promise.all([
+  const [current, previous, benchmarks, campaigns, checks, upcoming, setup, reminders] = await Promise.all([
     loadPieces(supabase, { from: dateOnly(now - days * DAY), userId: mineOnly }),
     loadPieces(supabase, { from: dateOnly(now - 2 * days * DAY), to: dateOnly(now - (days + 1) * DAY), userId: mineOnly }),
     loadBenchmarks(supabase),
@@ -73,6 +86,7 @@ export default async function CommandCenter({ searchParams }: PageProps<"/">) {
     leader ? loadOperations(supabase, now) : Promise.resolve(null),
     loadUpcoming(supabase, now, mineOnly),
     loadSetup(supabase, profile),
+    can(profile, "integrations.manage") && admin ? loadReminders(admin, now) : [],
   ]);
 
   const cur = total(current);
@@ -82,6 +96,8 @@ export default async function CommandCenter({ searchParams }: PageProps<"/">) {
   const period = `previous ${days} days`;
   const findings = findInsights({ current, previous, benchmarks, campaigns, days, now }).slice(0, 4);
   const active = campaigns.filter((c) => c.health !== "done");
+  // Until something has been measured, rows of zeros only get in the way.
+  const measured = [...current, ...previous].some((p) => p.metrics);
   const firstName = profile.full_name?.split(" ")[0];
   const hour = Number(hourIn.format(new Date(now)));
   const greeting = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
@@ -95,13 +111,9 @@ export default async function CommandCenter({ searchParams }: PageProps<"/">) {
     <div className="mx-auto max-w-[1600px] space-y-5">
       <PageHeader
         title={firstName ? `${greeting}, ${firstName}` : greeting}
-        description={
-          leader
-            ? `SAVI's marketing at a glance: results, campaigns and the hub's health over the last ${days} days.`
-            : `Your work at a glance: results, campaigns and what is coming up over the last ${days} days.`
-        }
+        description="What would you like to do?"
         actions={
-          <>
+          measured && (
             <nav aria-label="Period" className="flex rounded-lg border border-line bg-[#040a18]/60 p-0.5">
               {RANGES.map((r) => (
                 <Link
@@ -114,17 +126,34 @@ export default async function CommandCenter({ searchParams }: PageProps<"/">) {
                 </Link>
               ))}
             </nav>
-            <Link href="/campaigns#new" className="btn">
-              <Plus className="size-4" aria-hidden />
-              New campaign
-            </Link>
-          </>
+          )
         }
       />
 
-      {setup.some((s) => !s.done) && <SetupBanner steps={setup} />}
+      <nav aria-label="Common jobs" className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+        {JOBS.map(({ href, label, hint, icon: Icon }) => (
+          <Link key={href} href={href} className="panel flex flex-col gap-1 p-4 hover:border-[#1f7fd1]/60">
+            <Icon className="mb-1 size-5 text-[#5aa9f0]" aria-hidden />
+            <span className="font-medium text-white">{label}</span>
+            <span className="text-xs text-slate-500">{hint}</span>
+          </Link>
+        ))}
+      </nav>
 
-      <section aria-label="Key results" className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
+      {setup.some((s) => !s.done) && <SetupBanner steps={setup} />}
+      {reminders.map((r) => (
+        <p key={r.id} className="rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+          {r.text}{" "}
+          <Link className="underline" href={`/integrations?open=${r.id}#${r.id}`}>
+            Open its card
+          </Link>
+        </p>
+      ))}
+
+      {!measured && (
+        <p className="text-sm text-slate-500">Results appear here once posts have gone out and their numbers are in.</p>
+      )}
+      {measured && <section aria-label="Key results" className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
         <StatTile label="People reached" value={reach(cur)} trend={spark(reach)} delta={<DeltaBadge current={reach(cur)} previous={reach(prev)} period={period} />} />
         <StatTile label="Engagements" value={cur.engagements} trend={spark((m) => m.engagements)} delta={<DeltaBadge current={cur.engagements} previous={prev.engagements} period={period} />} />
         <StatTile label="Clicks" value={cur.clicks} trend={spark((m) => m.clicks)} delta={<DeltaBadge current={cur.clicks} previous={prev.clicks} period={period} />} />
@@ -137,10 +166,10 @@ export default async function CommandCenter({ searchParams }: PageProps<"/">) {
           note={`${current.length} posted · ${current.filter((p) => p.metrics).length} measured`}
           href="/reports"
         />
-      </section>
+      </section>}
 
-      <div className="grid gap-5 xl:grid-cols-3">
-        <Panel
+      <div className={`grid gap-5 ${measured ? "xl:grid-cols-3" : ""}`}>
+        {measured && <Panel
           className="xl:col-span-2"
           title="Results over time"
           action={
@@ -167,7 +196,7 @@ export default async function CommandCenter({ searchParams }: PageProps<"/">) {
             ]}
             height={240}
           />
-        </Panel>
+        </Panel>}
 
         {checks ? <SystemStatus checks={checks} /> : <YourPipeline campaigns={campaigns} />}
       </div>
@@ -513,16 +542,18 @@ async function loadUpcoming(supabase: SupabaseClient, now: number, ownerId?: str
 /** First-run steps for people who can finish the setup, until they are done. */
 async function loadSetup(supabase: SupabaseClient, profile: Profile): Promise<SetupStep[]> {
   if (!can(profile, "models.manage")) return [];
-  const [providers, models, docs, agents] = await Promise.all([
+  const [providers, models, docs, agents, { data: connected }] = await Promise.all([
     listProvidersWithStatus(supabase),
     listModels(supabase, true, "chat"),
     supabase.from("kb_documents").select("id", { count: "exact", head: true }),
     supabase.from("agents").select("id", { count: "exact", head: true }),
+    supabase.rpc("connected_integrations"),
   ]);
   const defaultProvider = providers.find((p) => p.id === models[0]?.provider_id);
   return [
     { done: Boolean(defaultProvider && defaultProvider.keySource !== "missing"), label: "Add your AI key", href: "/models" },
     { done: Boolean(docs.count), label: "Add SAVI's documents", href: "/knowledge" },
     { done: Boolean(agents.count), label: "Create your first agent", href: "/agents" },
+    { done: Boolean((connected as unknown[] | null)?.length), label: "Connect SAVI's accounts", href: "/setup" },
   ];
 }

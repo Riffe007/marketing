@@ -45,6 +45,8 @@ export async function GET(request: NextRequest) {
         pulled && "error" in pulled
           ? { kind: "error", text: `Signed in to ${account.accountName}, but its data could not be read. ${pulled.error}` }
           : { kind: "ok", text: `Signed in to ${account.accountName}.${pulled ? ` ${pulled.campaigns} campaigns are now in Insights.` : ""}` };
+    } else if (id === "google") {
+      outcome = { kind: "ok", text: `Signed in as ${account.accountName}. Gmail and Google Docs are ready.` };
     } else outcome = { kind: "ok", text: `Signed in. Approved posts will go to ${account.accountName}${account.instagramName ? ` and @${account.instagramName}` : ""}.` };
   } catch (error) {
     outcome = { kind: "error", text: `${name}: ${error instanceof PostError ? error.message : "The sign-in failed. Try again."}` };

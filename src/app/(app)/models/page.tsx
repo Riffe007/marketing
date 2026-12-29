@@ -1,11 +1,11 @@
+import { SecretInput } from "@/components/secret-input";
 import { Notice } from "@/components/notice";
 import { requireProfile } from "@/lib/auth";
-import { VIDEO_ENABLED } from "@/lib/media";
 import { MODEL_KINDS, listModels, listProvidersWithStatus } from "@/lib/models";
 import { can } from "@/lib/policy";
 import { SECRETS_SETUP_MESSAGE, secretsAvailable } from "@/lib/secrets";
-import { addModel, updateModel, updateProvider } from "../platform-actions";
-import { ProviderForm } from "./model-form";
+import { updateModel, updateProvider } from "../platform-actions";
+import { ModelForm, ProviderForm } from "./model-form";
 
 const KEY_STATUS = {
   hub: { text: "Key saved", className: "bg-emerald-100 text-emerald-800" },
@@ -34,8 +34,8 @@ export default async function ModelsPage({ searchParams }: PageProps<"/models">)
       <div>
         <h1 className="text-2xl font-semibold text-brand">Models</h1>
         <p className="mt-1 max-w-2xl text-sm text-slate-600">
-          The AI models advisors and agents can use. Connect a provider with its key, then list the
-          models you want available.
+          The AI the hub uses. Add a company with its key, then choose which model writes by pressing
+          Make default. Claude and OpenAI write, OpenAI makes images, and Google makes videos.
         </p>
       </div>
       <Notice ok={ok} error={error} />
@@ -48,7 +48,7 @@ export default async function ModelsPage({ searchParams }: PageProps<"/models">)
       <div className={`grid gap-6 ${isAdmin ? "lg:grid-cols-[minmax(0,1fr)_minmax(0,380px)]" : ""}`}>
         <div className="space-y-6">
           <section className="card">
-            <h2 className="font-semibold text-brand">Providers</h2>
+            <h2 className="font-semibold text-brand">AI companies</h2>
             <ul className="mt-3 divide-y divide-slate-200">
               {providers.map((provider) => {
                 const status = KEY_STATUS[provider.keySource];
@@ -68,12 +68,10 @@ export default async function ModelsPage({ searchParams }: PageProps<"/models">)
                     {isAdmin && (
                       <form action={updateProvider} className="flex flex-wrap items-center gap-2">
                         <input type="hidden" name="id" value={provider.id} />
-                        <input
+                        <SecretInput
                           name="api_key"
-                          type="password"
-                          autoComplete="off"
                           aria-label={`API key for ${names.get(provider.id)}`}
-                          className="input max-w-xs font-mono"
+                          className="max-w-xs font-mono"
                           placeholder={provider.keySource === "hub" ? "Paste a new key to replace it" : "Paste the API key"}
                         />
                         <button className="btn" name="intent" value="save-key">
@@ -154,50 +152,12 @@ export default async function ModelsPage({ searchParams }: PageProps<"/models">)
             )}
 
             {isAdmin && providers.length > 0 && (
-              <form action={addModel} className="mt-4 grid gap-3 border-t border-slate-200 pt-4 sm:grid-cols-2 sm:items-end xl:grid-cols-[1fr_1fr_1fr_1fr_auto]">
-                <div>
-                  <label className="label" htmlFor="provider_id">
-                    Provider
-                  </label>
-                  <select id="provider_id" name="provider_id" className="input">
-                    {providers.map((p) => (
-                      <option key={p.id} value={p.id}>
-                        {names.get(p.id)}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="label" htmlFor="kind">
-                    Used for
-                  </label>
-                  <select id="kind" name="kind" className="input">
-                    {MODEL_KINDS.filter((k) => VIDEO_ENABLED || k.id !== "video").map((k) => (
-                      <option key={k.id} value={k.id}>
-                        {k.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="label" htmlFor="new_model_id">
-                    Model ID
-                  </label>
-                  <input id="new_model_id" name="model_id" className="input font-mono" required />
-                </div>
-                <div>
-                  <label className="label" htmlFor="new_label">
-                    Name shown to advisors
-                  </label>
-                  <input id="new_label" name="label" className="input" />
-                </div>
-                <button className="btn">Add model</button>
-              </form>
+              <ModelForm providers={providers.map((p) => ({ id: p.id, name: names.get(p.id) ?? p.name, preset: p.preset }))} />
             )}
           </section>
         </div>
 
-        {isAdmin && <ProviderForm />}
+        {isAdmin && <ProviderForm existing={providers.map((p) => p.preset)} />}
       </div>
     </div>
   );

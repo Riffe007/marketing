@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { deleteMedia } from "@/app/(app)/actions";
 import type { MediaView } from "@/lib/media";
 
@@ -42,8 +42,6 @@ const COPY = {
 /** Asks the server about a video in progress until it is finished, then refreshes the page. */
 function VideoProgress({ id }: { id: string }) {
   const router = useRouter();
-  const [progress, setProgress] = useState(0);
-
   useEffect(() => {
     let stopped = false;
     const check = async () => {
@@ -52,7 +50,6 @@ function VideoProgress({ id }: { id: string }) {
         const data = await res.json();
         if (stopped) return;
         if (data.item?.status && data.item.status !== "processing") return router.refresh();
-        setProgress(data.progress ?? 0);
       } catch {
         // A failed check is retried on the next tick.
       }
@@ -67,7 +64,7 @@ function VideoProgress({ id }: { id: string }) {
 
   return (
     <div className="flex aspect-video flex-col items-center justify-center gap-2 bg-slate-100 p-4 text-center text-sm text-slate-600">
-      <span>Making your video… {progress > 0 ? `${Math.round(progress)}%` : ""}</span>
+      <span>Making your video…</span>
       <span className="text-xs text-slate-500">This takes a few minutes. You can leave this page and come back.</span>
     </div>
   );
@@ -78,6 +75,30 @@ export function MediaStudio({ kind, models, sizes, lengths, items }: Props) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [writing, setWriting] = useState(false);
+  const formRef = useRef<HTMLFormElement>(null);
+
+  /** Turns a rough idea in the box into a scene the video model can film. */
+  async function writeScene() {
+    const form = formRef.current!;
+    const box = form.elements.namedItem("prompt") as HTMLTextAreaElement;
+    setWriting(true);
+    setError(null);
+    try {
+      const res = await fetch("/api/videos/describe", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ idea: box.value, seconds: new FormData(form).get("seconds") }),
+      });
+      const data = await res.json().catch(() => null);
+      if (!res.ok || !data?.text) throw new Error(data?.error ?? `The request failed (${res.status}).`);
+      box.value = data.text;
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "The request failed.");
+    } finally {
+      setWriting(false);
+    }
+  }
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -99,7 +120,7 @@ export function MediaStudio({ kind, models, sizes, lengths, items }: Props) {
 
   return (
     <div className="grid gap-4 lg:grid-cols-[minmax(0,360px)_minmax(0,1fr)]">
-      <form onSubmit={submit} className="card h-fit space-y-4">
+      <form ref={formRef} onSubmit={submit} className="card h-fit space-y-4">
         {models.length === 0 && (
           <p className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
             {copy.noModel}
@@ -109,7 +130,15 @@ export function MediaStudio({ kind, models, sizes, lengths, items }: Props) {
           <label className="label" htmlFor="prompt">
             {copy.promptLabel}
           </label>
-          <textarea id="prompt" name="prompt" className="input min-h-32" placeholder={copy.placeholder} required />
+          <textarea id="prompt" name="prompt" className="input min-h-32" placeholder={copy.placeholder} required readOnly={writing} />
+          {kind === "video" && (
+            <>
+              <button type="button" className="btn-secondary mt-2 !py-1 !text-xs" onClick={writeScene} disabled={writing || busy}>
+                {writing ? "Writing…" : "Write the scene for me"}
+              </button>
+              <p className="hint">Type a rough idea, and the hub&apos;s writing AI turns it into a full scene you can edit.</p>
+            </>
+          )}
         </div>
         <div>
           <label className="label" htmlFor="image">
@@ -171,7 +200,7 @@ export function MediaStudio({ kind, models, sizes, lengths, items }: Props) {
             {error}
           </p>
         )}
-        <button className="btn w-full" disabled={busy || models.length === 0}>
+        <button className="btn w-full" disabled={busy || writing || models.length === 0}>
           {busy ? copy.working : copy.button}
         </button>
         <p className="hint">

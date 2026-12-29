@@ -23,7 +23,7 @@ export const metaPages: IntegrationDef = {
   signIn: {
     setupUrl: "https://developers.facebook.com/apps",
     steps: [
-      "Create a Business app at developers.facebook.com and add Facebook Login plus the Pages and Instagram use cases.",
+      "Create an app at developers.facebook.com with the Pages and Instagram use cases.",
       "In Facebook Login settings, paste the return address below as a valid redirect address.",
       "Copy the App ID and App secret here and press Connect, then Sign in as an admin of the Page.",
     ],
@@ -64,7 +64,7 @@ export const xAccount: IntegrationDef = {
   id: "x",
   name: "X (Twitter)",
   description: "Post approved pieces to SAVI's X account, and bring their results back.",
-  colors: ["#0f1419", "#536471"],
+  colors: ["#a3b1c2", "#536471"],
   fields: [
     { key: "client_id", label: "Client ID", secret: true },
     { key: "client_secret", label: "Client secret", secret: true, help: "The OAuth 2.0 Client ID and secret, not the API key and secret." },

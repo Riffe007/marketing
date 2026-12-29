@@ -1,5 +1,6 @@
 import { McpConnectForm } from "@/components/mcp-connect-form";
 import { LetterTile } from "@/components/agent-icon";
+import { SecretInput } from "@/components/secret-input";
 import { Notice } from "@/components/notice";
 import { requireProfile } from "@/lib/auth";
 import Link from "next/link";
@@ -19,13 +20,15 @@ import {
   updateMcpServer,
 } from "../platform-actions";
 import { can } from "@/lib/policy";
+import { setupGuides } from "@/lib/setup-guide";
 import { expired, isSocial, socialAccount, socialCallbackUrl } from "@/lib/social";
 
+const SETUP_IDS = new Set(setupGuides("").map((guide) => guide.id));
 const day = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "America/New_York" });
 
 export default async function IntegrationsPage({ searchParams }: PageProps<"/integrations">) {
   const { supabase, profile } = await requireProfile();
-  const { ok, error } = await searchParams;
+  const { ok, error, open } = await searchParams;
   const isAdmin = can(profile, "integrations.manage");
   const canApprove = can(profile, "integrations.approve");
   const canRequest = can(profile, "integrations.request");
@@ -85,9 +88,16 @@ export default async function IntegrationsPage({ searchParams }: PageProps<"/int
       <div>
         <h1 className="text-2xl font-semibold text-brand">Integrations</h1>
         <p className="mt-1 max-w-2xl text-sm text-slate-600">
-          Connect the apps SAVI already uses. Once connected, an app&apos;s actions become tools you
-          can give to agents.
+          Connect the apps SAVI already uses. You only do this once for each app, and the guide walks you
+          through it.
         </p>
+        {isAdmin && (
+          <p className="mt-1 text-sm">
+            <Link className="underline" href="/setup">
+              Open the setup guide
+            </Link>
+          </p>
+        )}
       </div>
       <Notice ok={ok} error={error} />
       {isAdmin && !secretsAvailable() && (
@@ -96,7 +106,7 @@ export default async function IntegrationsPage({ searchParams }: PageProps<"/int
         </p>
       )}
 
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className="grid items-start gap-6 lg:grid-cols-2">
         {INTEGRATIONS.map((integration) => {
           const row = saved.get(integration.id);
           const config = (row?.config as Record<string, string> | undefined) ?? {};
@@ -104,12 +114,11 @@ export default async function IntegrationsPage({ searchParams }: PageProps<"/int
           const request = row && row.status !== "approved" ? row : null;
           const ownRequest = request?.requested_by === profile.id;
           return (
-            <section key={integration.id} className="card space-y-4">
-              <div className="flex items-start gap-3">
+            <section key={integration.id} id={integration.id} className="card scroll-mt-24 space-y-4">
+              <div className="flex items-center gap-3">
                 <LetterTile letter={integration.name[0]} color={integration.colors[0]} />
                 <div className="min-w-0 flex-1">
                   <h2 className="font-semibold text-brand">{integration.name}</h2>
-                  <p className="text-sm text-slate-600">{integration.description}</p>
                 </div>
                 {request ? (
                   <ConnectionStatus status={request.status} enabled={false} />
@@ -123,10 +132,36 @@ export default async function IntegrationsPage({ searchParams }: PageProps<"/int
                   </span>
                 )}
               </div>
+              <p className="text-sm text-slate-600">{integration.description}</p>
               {request?.status === "declined" && request.review_note && (canApprove || ownRequest) && (
                 <p className="text-sm text-slate-700">Approver&apos;s note: {request.review_note}</p>
               )}
 
+              {isAdmin && !isConnected && SETUP_IDS.has(integration.id) && (
+                <Link className="btn" href={`/setup?open=${integration.id}#${integration.id}`}>
+                  Show me how to connect it
+                </Link>
+              )}
+                  {integration.signIn && isAdmin && isConnected && (
+                    <form action={startSocialSignIn} className="flex flex-wrap items-center gap-2 text-sm text-slate-700">
+                      <input type="hidden" name="id" value={integration.id} />
+                      <button className={social.has(integration.id) ? "btn-secondary" : "btn"}>
+                        {social.has(integration.id) ? "Sign in again" : "Sign in"}
+                      </button>
+                      <span>
+                        {!social.has(integration.id)
+                          ? "Not signed in yet."
+                          : social.get(integration.id)!.expired
+                            ? "The sign-in has expired. Sign in again."
+                            : `Signed in to ${social.get(integration.id)!.name}${social.get(integration.id)!.until ? ` until ${social.get(integration.id)!.until}` : ""}.`}
+                      </span>
+                    </form>
+                  )}
+              <details open={open === integration.id} className="group border-t border-slate-200 pt-3">
+                <summary className="cursor-pointer text-sm font-medium text-slate-700">
+                  {isConnected ? "Settings" : isAdmin ? "I have the details to paste" : "Details"}
+                </summary>
+                <div className="mt-3 space-y-4">
               {integration.signIn && isAdmin && (
                 <div className="space-y-2 text-sm text-slate-700">
                   <ol className="list-decimal space-y-1 pl-5">
@@ -142,21 +177,6 @@ export default async function IntegrationsPage({ searchParams }: PageProps<"/int
                   <p>
                     Return address: <code className="select-all break-all rounded bg-slate-100 px-1">{socialCallbackUrl()}</code>
                   </p>
-                  {isConnected && (
-                    <form action={startSocialSignIn} className="flex flex-wrap items-center gap-2">
-                      <input type="hidden" name="id" value={integration.id} />
-                      <button className={social.has(integration.id) ? "btn-secondary" : "btn"}>
-                        {social.has(integration.id) ? "Sign in again" : "Sign in"}
-                      </button>
-                      <span>
-                        {!social.has(integration.id)
-                          ? "Not signed in yet."
-                          : social.get(integration.id)!.expired
-                            ? "The sign-in has expired. Sign in again."
-                            : `Signed in to ${social.get(integration.id)!.name}${social.get(integration.id)!.until ? ` until ${social.get(integration.id)!.until}` : ""}.`}
-                      </span>
-                    </form>
-                  )}
                 </div>
               )}
 
@@ -174,7 +194,7 @@ export default async function IntegrationsPage({ searchParams }: PageProps<"/int
               </div>}
 
               {mayFill(integration) ? (
-                <form className="space-y-3 border-t border-slate-200 pt-4">
+                <form className="space-y-3">
                   {!isAdmin && (
                     <p className="text-sm text-slate-600">
                       No code needed. Your request goes to the approvers, and {integration.name} works once one of
@@ -193,12 +213,10 @@ export default async function IntegrationsPage({ searchParams }: PageProps<"/int
                           {field.label}
                           {field.optional && <span className="font-normal text-slate-400"> (optional)</span>}
                         </label>
-                        <input
+                        <FieldInput
                           id={inputId}
                           name={field.key}
-                          className="input"
-                          type={field.secret ? "password" : "text"}
-                          autoComplete="off"
+                          secret={Boolean(field.secret)}
                           defaultValue={field.secret ? "" : (config[field.key] ?? "")}
                           placeholder={
                             field.secret && hasValue ? "Saved. Leave blank to keep it." : field.placeholder
@@ -252,6 +270,8 @@ export default async function IntegrationsPage({ searchParams }: PageProps<"/int
                   {request ? "Waiting for an approver." : "An admin manages this connection."}
                 </p>
               )}
+                </div>
+              </details>
             </section>
           );
         })}
@@ -349,13 +369,11 @@ export default async function IntegrationsPage({ searchParams }: PageProps<"/int
                   {(isAdmin || ownRequest) && server.auth_type === "key" && (
                     <form action={updateMcpServer} className="flex gap-2">
                       <input type="hidden" name="id" value={server.id} />
-                      <input
+                      <SecretInput
                         name="key"
-                        type="password"
-                        autoComplete="off"
                         aria-label={`New key for ${server.name}`}
                         placeholder="Paste a new key to replace it"
-                        className="input flex-1 font-mono"
+                        className="flex-1 font-mono"
                       />
                       <button className="btn-secondary" name="intent" value="key">
                         Save key
@@ -447,4 +465,8 @@ function ConnectionStatus({ status, enabled }: { status: string; enabled: boolea
           ? ["On", "bg-emerald-100 text-emerald-800"]
           : ["Off", "bg-slate-100 text-slate-600"];
   return <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${style}`}>{label}</span>;
+}
+
+function FieldInput({ secret, ...props }: { secret: boolean; id: string; name: string; defaultValue: string; placeholder?: string }) {
+  return secret ? <SecretInput {...props} /> : <input {...props} className="input" autoComplete="off" data-1p-ignore data-lpignore="true" />;
 }

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { dueOccasions } from "@/lib/automations";
 import { fromScheduler } from "@/lib/cron";
 import { processGraphBacklog } from "@/lib/knowledge/extract";
+import { collectNewsletterResults } from "@/lib/newsletters/send";
 import { sendNotifications } from "@/lib/notifications";
 import { publishDue } from "@/lib/publisher";
 import { syncSalesforce } from "@/lib/salesforce";
@@ -59,6 +60,10 @@ export async function GET(request: Request) {
     console.error("[cron] collecting results failed", error);
     return null;
   });
+  const newsletters = await collectNewsletterResults(client).catch((error) => {
+    console.error("[cron] newsletter results failed", error);
+    return null;
+  });
   const salesforce = await syncSalesforce(client).catch((error) => {
     console.error("[cron] Salesforce sync failed", error);
     return null;
@@ -96,6 +101,7 @@ export async function GET(request: Request) {
     automations: { due: due.length, started: count("started"), skipped: count("skipped"), failed: count("failed") },
     videos,
     results,
+    newsletters,
     salesforce,
     graph,
   });

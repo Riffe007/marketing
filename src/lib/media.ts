@@ -24,19 +24,13 @@ export const IMAGE_SIZES = [
   { id: "1024x1536", label: "Portrait" },
 ] as const;
 
-/**
- * Off while there is no video service to use: OpenAI closed its video API in September 2026
- * without a replacement. This hides the Video screen, its API and the create_video tool.
- * Videos already made are kept. Turn it on once src/lib/videos.ts has a new provider.
- */
-export const VIDEO_ENABLED: boolean = false;
-
 export const VIDEO_SIZES = [
   { id: "1280x720", label: "Landscape (16:9)" },
   { id: "720x1280", label: "Portrait (9:16)" },
 ] as const;
 
-export const VIDEO_SECONDS = ["4", "8", "12"] as const;
+/** Google makes clips of 3 to 15 seconds. */
+export const VIDEO_SECONDS = ["8", "4", "12", "15"] as const;
 
 /** Vercel rejects request bodies over 4.5 MB, so reference images are capped below that. */
 export const MAX_REFERENCE_BYTES = 4 * 1024 * 1024;
