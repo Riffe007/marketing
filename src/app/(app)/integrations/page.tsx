@@ -106,7 +106,7 @@ export default async function IntegrationsPage({ searchParams }: PageProps<"/int
         </p>
       )}
 
-      <div className="grid gap-6 lg:grid-cols-2">
+      <div className="grid items-start gap-6 lg:grid-cols-2">
         {INTEGRATIONS.map((integration) => {
           const row = saved.get(integration.id);
           const config = (row?.config as Record<string, string> | undefined) ?? {};
@@ -115,11 +115,10 @@ export default async function IntegrationsPage({ searchParams }: PageProps<"/int
           const ownRequest = request?.requested_by === profile.id;
           return (
             <section key={integration.id} id={integration.id} className="card scroll-mt-24 space-y-4">
-              <div className="flex items-start gap-3">
+              <div className="flex items-center gap-3">
                 <LetterTile letter={integration.name[0]} color={integration.colors[0]} />
                 <div className="min-w-0 flex-1">
                   <h2 className="font-semibold text-brand">{integration.name}</h2>
-                  <p className="text-sm text-slate-600">{integration.description}</p>
                 </div>
                 {request ? (
                   <ConnectionStatus status={request.status} enabled={false} />
@@ -133,6 +132,7 @@ export default async function IntegrationsPage({ searchParams }: PageProps<"/int
                   </span>
                 )}
               </div>
+              <p className="text-sm text-slate-600">{integration.description}</p>
               {request?.status === "declined" && request.review_note && (canApprove || ownRequest) && (
                 <p className="text-sm text-slate-700">Approver&apos;s note: {request.review_note}</p>
               )}

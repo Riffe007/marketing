@@ -64,7 +64,7 @@ export const xAccount: IntegrationDef = {
   id: "x",
   name: "X (Twitter)",
   description: "Post approved pieces to SAVI's X account, and bring their results back.",
-  colors: ["#0f1419", "#536471"],
+  colors: ["#a3b1c2", "#536471"],
   fields: [
     { key: "client_id", label: "Client ID", secret: true },
     { key: "client_secret", label: "Client secret", secret: true, help: "The OAuth 2.0 Client ID and secret, not the API key and secret." },
